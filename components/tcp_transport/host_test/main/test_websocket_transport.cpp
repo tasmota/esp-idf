@@ -21,6 +21,7 @@
 #include "esp_transport.h"
 #include "esp_transport_tcp.h"
 #include "esp_transport_ws.h"
+#include "cmock_reset.hpp"
 
 #define WS_BUFFER_SIZE CONFIG_WS_BUFFER_SIZE
 
@@ -131,41 +132,6 @@ std::string make_response() {
     return std::string(response, response_length);
 }
 
-// Masking key used by make_masked_response(); none of its bytes collide with the
-// 0x42 marker used by the overflow regression test.
-constexpr std::array<unsigned char, 4> masked_response_key = {0x01, 0x02, 0x03, 0x04};
-
-// Builds the handshake response followed by a *masked* WebSocket data frame.
-// Servers must not mask frames (RFC 6455 5.1), so this simulates a malicious or
-// misbehaving server; the client must still parse it without writing the 4-byte
-// masking key past the caller's buffer.
-std::string make_masked_response() {
-    char response[WS_BUFFER_SIZE];
-    const char* expected_accept_key = "HSmrc0sMlYUkAGmm5OPpG2HaGWk=";
-    int response_length = snprintf(response, WS_BUFFER_SIZE,
-                                   "HTTP/1.1 101 Switching Protocols\r\n"
-                                   "Upgrade: websocket\r\n"
-                                   "Connection: Upgrade\r\n"
-                                   "Sec-WebSocket-Accept: %s\r\n"
-                                   "\r\n", expected_accept_key);
-
-    const char plain_payload[] = {'T', 'e', 's', 't'};
-    // First byte: FIN + text opcode. Second byte: MASK bit set + payload length.
-    unsigned char ws_frame_header[] = {0x81, static_cast<unsigned char>(0x80 | sizeof(plain_payload))};
-
-    std::memcpy(response + response_length, ws_frame_header, sizeof(ws_frame_header));
-    response_length += sizeof(ws_frame_header);
-
-    std::memcpy(response + response_length, masked_response_key.data(), masked_response_key.size());
-    response_length += masked_response_key.size();
-
-    for (size_t i = 0; i < sizeof(plain_payload); i++) {
-        response[response_length++] =
-            static_cast<char>(static_cast<unsigned char>(plain_payload[i]) ^ masked_response_key[i % 4]);
-    }
-    return std::string(response, response_length);
-}
-
 // Callback function for mock_write
 int mock_write_callback(esp_transport_handle_t transport, const char *request_sent, int len, int timeout_ms, int num_call) {
     // Assertions to validate the parameters
@@ -196,13 +162,6 @@ int mock_poll_read_callback(esp_transport_handle_t t, int timeout_ms, int num_ca
 int mock_valid_read_callback(esp_transport_handle_t transport, char *buffer, int len, int timeout_ms, int num_call)
 {
     std::string websocket_response = make_response();
-    std::memcpy(buffer, websocket_response.data(), websocket_response.size());
-    return websocket_response.size();
-}
-
-int mock_masked_read_callback(esp_transport_handle_t transport, char *buffer, int len, int timeout_ms, int num_call)
-{
-    std::string websocket_response = make_masked_response();
     std::memcpy(buffer, websocket_response.data(), websocket_response.size());
     return websocket_response.size();
 }
@@ -308,16 +267,11 @@ bool close_frame_written()
 
 }
 
-TEST_CASE("WebSocket Transport Connection", "[success]")
+TEST_CASE_METHOD(HostTestCMockReset, "WebSocket Transport Connection", "[success]")
 {
-    // CMock state is global and test cases run in random order, so start each one from clean mocks
-    Mockmock_transport_Init();
-    Mocknetdb_Init();
-    Mockesp_timer_Init();
     constexpr static auto timeout = 50;
     constexpr static auto port = 8080;
     constexpr static auto host = "localhost";
-    mock_destroy_IgnoreAndReturn(ESP_OK);
     // Initialize the parent handle
     unique_transport parent_handle{esp_transport_init(), esp_transport_destroy};
     REQUIRE(parent_handle);
@@ -458,57 +412,13 @@ TEST_CASE("WebSocket Transport Connection", "[success]")
         esp_transport_poll_read(websocket_transport.get(), timeout);
         REQUIRE(parent_poll_calls == 1);
     }
-
-    SECTION("Masked frame does not overflow small caller buffer") {
-        // A malicious server sends a masked frame. Reading it into a buffer smaller
-        // than the 4-byte masking key must not write the mask past the buffer.
-        mock_read_Stub(mock_masked_read_callback);
-        mock_poll_read_Stub(mock_poll_read_callback);
-
-        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
-
-        // Fill a buffer with a distinctive marker, then only allow reading 1 byte.
-        // Before the fix, parsing the mask wrote 4 bytes into buffer[0..3], clobbering
-        // the marker bytes past the 1-byte allowed region.
-        constexpr int allowed_len = 1;
-        std::array<char, 16> buffer;
-        constexpr char marker = 0x42;
-        buffer.fill(marker);
-
-        int read_len = esp_transport_read(websocket_transport.get(), buffer.data(), allowed_len, timeout);
-        REQUIRE(read_len == allowed_len);
-        REQUIRE(buffer[0] == 'T');  // first payload byte, correctly unmasked
-
-        // Every byte past the allowed region must be untouched.
-        for (size_t i = allowed_len; i < buffer.size(); i++) {
-            REQUIRE(buffer[i] == marker);
-        }
-    }
-
-    SECTION("Masked server frame is correctly unmasked") {
-        mock_read_Stub(mock_masked_read_callback);
-        mock_poll_read_Stub(mock_poll_read_callback);
-
-        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
-
-        char buffer[WS_BUFFER_SIZE];
-        int read_len = esp_transport_read(websocket_transport.get(), buffer, WS_BUFFER_SIZE, timeout);
-        REQUIRE(read_len == 4);
-
-        std::string response(buffer, read_len);
-        REQUIRE(response == "Test");
-    }
 }
 
-TEST_CASE("WebSocket Transport Connection", "[failure]")
+TEST_CASE_METHOD(HostTestCMockReset, "WebSocket Transport Connection", "[failure]")
 {
-    Mockmock_transport_Init();
-    Mocknetdb_Init();
-    Mockesp_timer_Init();
     constexpr static auto timeout = 50;
     constexpr static auto port = 8080;
     constexpr static auto host = "localhost";
-    mock_destroy_IgnoreAndReturn(ESP_OK);
     // Initialize the parent handle
     unique_transport parent_handle{esp_transport_init(), esp_transport_destroy};
     REQUIRE(parent_handle);
@@ -613,15 +523,11 @@ TEST_CASE("WebSocket Transport Connection", "[failure]")
     }
 }
 
-TEST_CASE("WebSocket Transport fragmented messages", "[fragmentation]")
+TEST_CASE_METHOD(HostTestCMockReset, "WebSocket Transport fragmented messages", "[fragmentation]")
 {
-    Mockmock_transport_Init();
-    Mocknetdb_Init();
-    Mockesp_timer_Init();
     constexpr static auto timeout = 50;
     constexpr static auto port = 8080;
     constexpr static auto host = "localhost";
-    mock_destroy_IgnoreAndReturn(ESP_OK);
     unique_transport parent_handle{esp_transport_init(), esp_transport_destroy};
     REQUIRE(parent_handle);
     esp_transport_set_func(parent_handle.get(), mock_connect, mock_read, mock_write, mock_close, mock_poll_read, mock_poll_write, mock_destroy);
@@ -646,7 +552,9 @@ TEST_CASE("WebSocket Transport fragmented messages", "[fragmentation]")
     mock_write_Stub(mock_write_callback);
     mock_read_Stub(mock_stream_read_callback);
     mock_poll_read_Stub(mock_stream_poll_read_callback);
+    mock_close_Stub(mock_close_count_callback);
     mock_connect_ExpectAndReturn(parent_handle.get(), host, port, timeout, ESP_OK);
+    s_close_calls = 0;
 
     char buffer[16];
 
@@ -746,6 +654,24 @@ TEST_CASE("WebSocket Transport fragmented messages", "[fragmentation]")
         REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
     }
 
+    SECTION("Masked server frame fails the connection") {
+        // RFC 6455 Section 5.1: servers must not mask; the client must close the connection
+        set_server_stream({
+            0x81, 0x84, 0x01, 0x02, 0x03, 0x04,         // TEXT, FIN=1, MASK=1, length 4, masking key
+            'T' ^ 0x01, 'e' ^ 0x02, 's' ^ 0x03, 't' ^ 0x04,
+        });
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+        std::array<char, 16> small;
+        small.fill(0x42);
+        REQUIRE(esp_transport_read(websocket_transport.get(), small.data(), 1, timeout) < 0);
+        for (char c : small) {
+            REQUIRE(c == 0x42);                         // nothing written into the caller's buffer
+        }
+        REQUIRE(s_close_calls == 1);
+        REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+    }
+
     SECTION("Reconnect clears an unfinished fragmented message") {
         set_server_stream({
             0x01, 0x01, 'a',            // TEXT, FIN=0
@@ -764,15 +690,11 @@ TEST_CASE("WebSocket Transport fragmented messages", "[fragmentation]")
     }
 }
 
-TEST_CASE("WebSocket Transport UTF-8 validation", "[utf8]")
+TEST_CASE_METHOD(HostTestCMockReset, "WebSocket Transport UTF-8 validation", "[utf8]")
 {
-    Mockmock_transport_Init();
-    Mocknetdb_Init();
-    Mockesp_timer_Init();
     constexpr static auto timeout = 50;
     constexpr static auto port = 8080;
     constexpr static auto host = "localhost";
-    mock_destroy_IgnoreAndReturn(ESP_OK);
     unique_transport parent_handle{esp_transport_init(), esp_transport_destroy};
     REQUIRE(parent_handle);
     esp_transport_set_func(parent_handle.get(), mock_connect, mock_read, mock_write, mock_close, mock_poll_read, mock_poll_write, mock_destroy);
@@ -1037,6 +959,156 @@ TEST_CASE("WebSocket Transport UTF-8 validation", "[utf8]")
         REQUIRE(!close_frame_written());
         REQUIRE(s_close_calls == 1);
         REQUIRE(esp_transport_write(websocket_transport.get(), "x", 1, timeout) < 0);
+    }
+
+    SECTION("CLOSE frame with a forbidden status code fails the connection") {
+        const uint16_t codes[] = {0, 999, 1004, 1005, 1006, 1015, 1016, 2999, 5000, 65535};
+        for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+            set_server_stream({
+                0x88, 0x02, static_cast<uint8_t>(codes[i] >> 8), static_cast<uint8_t>(codes[i]),
+            });
+            if (i > 0) {
+                mock_connect_ExpectAndReturn(parent_handle.get(), host, port, timeout, ESP_OK);
+            }
+            s_client_bytes_written.clear();
+            s_close_calls = 0;
+            REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+            REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+            REQUIRE(!close_frame_written());
+            REQUIRE(s_close_calls == 1);
+        }
+    }
+
+    SECTION("Propagated CLOSE frame with a forbidden status code fails the connection") {
+        esp_transport_ws_config_t propagate = ws_config;
+        propagate.propagate_control_frames = true;
+        REQUIRE(esp_transport_ws_set_config(websocket_transport.get(), &propagate) == ESP_OK);
+        const uint16_t codes[] = {0, 999, 1004, 1005, 1006, 1015, 2999, 5000};
+        for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+            set_server_stream({
+                0x88, 0x02, static_cast<uint8_t>(codes[i] >> 8), static_cast<uint8_t>(codes[i]),
+            });
+            if (i > 0) {
+                mock_connect_ExpectAndReturn(parent_handle.get(), host, port, timeout, ESP_OK);
+            }
+            s_client_bytes_written.clear();
+            s_close_calls = 0;
+            REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+            REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+            REQUIRE(!close_frame_written());
+            REQUIRE(s_close_calls == 1);
+            REQUIRE(esp_transport_write(websocket_transport.get(), "x", 1, timeout) < 0);
+        }
+    }
+
+    SECTION("Read opcode is still CLOSE after a CLOSE frame with a forbidden status code") {
+        // The esp-protocols client checks the opcode after a failed read to tell a bad CLOSE from other errors
+        set_server_stream({
+            0x88, 0x02, 0x03, 0xED,                         // CLOSE, code 1005
+        });
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+        REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+        REQUIRE(esp_transport_ws_get_read_opcode(websocket_transport.get()) == WS_TRANSPORT_OPCODES_CLOSE);
+
+        esp_transport_ws_config_t propagate = ws_config;
+        propagate.propagate_control_frames = true;
+        REQUIRE(esp_transport_ws_set_config(websocket_transport.get(), &propagate) == ESP_OK);
+        set_server_stream({
+            0x88, 0x02, 0x03, 0xED,                         // CLOSE, code 1005
+        });
+        mock_connect_ExpectAndReturn(parent_handle.get(), host, port, timeout, ESP_OK);
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+        REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+        REQUIRE(esp_transport_ws_get_read_opcode(websocket_transport.get()) == WS_TRANSPORT_OPCODES_CLOSE);
+    }
+
+    SECTION("CLOSE frame with a forbidden status code leaves the transport failed") {
+        set_server_stream({
+            0x88, 0x02, 0x03, 0xEE,                         // CLOSE, code 1006
+            0x81, 0x02, 'o', 'k',                           // TEXT, FIN=1, must not be delivered
+        });
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+        REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+        REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) < 0);
+        REQUIRE(esp_transport_write(websocket_transport.get(), "x", 1, timeout) < 0);
+        REQUIRE(esp_transport_ws_send_raw(websocket_transport.get(), WS_TRANSPORT_OPCODES_TEXT, "x", 1, timeout) < 0);
+        REQUIRE(esp_transport_poll_read(websocket_transport.get(), timeout) < 0);
+        REQUIRE(esp_transport_poll_write(websocket_transport.get(), timeout) < 0);
+        REQUIRE(s_close_calls == 1);
+        REQUIRE(!close_frame_written());
+    }
+
+    SECTION("Empty CLOSE frame is accepted") {
+        set_server_stream({
+            0x88, 0x00,                                     // CLOSE, no payload
+        });
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+        esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout);
+        REQUIRE(close_frame_written());                     // echoed, not failed
+        REQUIRE(s_close_calls == 0);
+
+        esp_transport_ws_config_t propagate = ws_config;
+        propagate.propagate_control_frames = true;
+        REQUIRE(esp_transport_ws_set_config(websocket_transport.get(), &propagate) == ESP_OK);
+        set_server_stream({
+            0x88, 0x00,                                     // CLOSE, no payload
+        });
+        mock_connect_ExpectAndReturn(parent_handle.get(), host, port, timeout, ESP_OK);
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+        REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) == 0);
+        REQUIRE(esp_transport_ws_get_read_opcode(websocket_transport.get()) == WS_TRANSPORT_OPCODES_CLOSE);
+        REQUIRE(s_close_calls == 0);
+        REQUIRE(esp_transport_poll_write(websocket_transport.get(), timeout) == 1);
+    }
+
+    SECTION("Propagated CLOSE frame with an allowed status code is delivered") {
+        esp_transport_ws_config_t propagate = ws_config;
+        propagate.propagate_control_frames = true;
+        REQUIRE(esp_transport_ws_set_config(websocket_transport.get(), &propagate) == ESP_OK);
+        const uint16_t codes[] = {1000, 1003, 1007, 1014, 3000, 4999};
+        for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+            const uint8_t hi = static_cast<uint8_t>(codes[i] >> 8);
+            const uint8_t lo = static_cast<uint8_t>(codes[i]);
+            set_server_stream({
+                0x88, 0x04, hi, lo, 'o', 'k',               // CLOSE, code, reason "ok"
+            });
+            if (i > 0) {
+                mock_connect_ExpectAndReturn(parent_handle.get(), host, port, timeout, ESP_OK);
+            }
+            REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+            REQUIRE(esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout) == 4);
+            REQUIRE(static_cast<uint8_t>(buffer[0]) == hi);
+            REQUIRE(static_cast<uint8_t>(buffer[1]) == lo);
+            REQUIRE(std::string(buffer + 2, 2) == "ok");
+            REQUIRE(esp_transport_ws_get_read_opcode(websocket_transport.get()) == WS_TRANSPORT_OPCODES_CLOSE);
+            REQUIRE(s_close_calls == 0);
+        }
+    }
+
+    SECTION("CLOSE frame with a private status code is accepted") {
+        set_server_stream({
+            0x88, 0x02, 0x0B, 0xB8,                         // CLOSE, code 3000
+        });
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+        esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout);
+        REQUIRE(close_frame_written());
+        REQUIRE(s_close_calls == 0);
+    }
+
+    SECTION("CLOSE frame with the highest private status code is accepted") {
+        set_server_stream({
+            0x88, 0x02, 0x13, 0x87,                         // CLOSE, code 4999
+        });
+        REQUIRE(esp_transport_connect(websocket_transport.get(), host, port, timeout) == 0);
+
+        esp_transport_read(websocket_transport.get(), buffer, sizeof(buffer), timeout);
+        REQUIRE(close_frame_written());
+        REQUIRE(s_close_calls == 0);
     }
 
     SECTION("CLOSE frame with a 1-byte payload fails the connection") {

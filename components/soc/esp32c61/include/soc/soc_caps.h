@@ -116,6 +116,7 @@
 /*-------------------------- CACHE CAPS --------------------------------------*/
 #define SOC_SHARED_IDCACHE_SUPPORTED            1   //Shared Cache for both instructions and data
 #define SOC_CACHE_WRITEBACK_SUPPORTED           1
+#define SOC_CACHE_WRITEBACK_INVALIDATE_SUPPORTED 1  //Writeback and invalidate an addr range in one pass
 #define SOC_CACHE_FREEZE_SUPPORTED              1
 #define SOC_CACHE_CNT_SUPPORTED                 1
 #define SOC_CACHE_CNT_UNITS_NUM                 2   //Number of cache profile counter units
@@ -447,6 +448,7 @@
 
 #define SOC_PM_PAU_REGDMA_UPDATE_CACHE_BEFORE_WAIT_COMPARE  (1)
 #define SOC_PM_PMU_MIN_SLP_SLOW_CLK_CYCLE_FIXED    (1)
+#define SOC_PM_MODEM_IMMEDIATE_RF_ON_WORKAROUND    (1)
 
 #define SOC_PM_FLASH_KEEP_POWER_IN_LSLP     (1)  /*!<Keep flash on in light sleep to reduce wake latency and current leakage*/
 

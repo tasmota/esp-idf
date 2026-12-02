@@ -50,7 +50,6 @@ static const char *TAG = "transport_ws";
 typedef struct {
     uint8_t opcode;
     bool fin;                           /*!< Frame fin flag, for continuations */
-    char mask_key[4];                   /*!< Mask key for this payload */
     int payload_len;                    /*!< Total length of the payload */
     int bytes_remaining;                /*!< Bytes left to read of the payload  */
     bool header_received;               /*!< Flag to indicate that a new message header was received */
@@ -541,10 +540,6 @@ static int ws_read_payload(esp_transport_handle_t t, char *buffer, int len, int 
         return rlen;
     }
     ws->frame_state.bytes_remaining -= rlen;
-
-    for (int i = 0; i < bytes_to_read; i++) {
-        buffer[i] = (buffer[i] ^ ws->frame_state.mask_key[i % 4]);
-    }
     return rlen;
 }
 
@@ -609,10 +604,20 @@ static int ws_check_text_payload(transport_ws_t *ws, const char *data, int len)
     return 0;
 }
 
-/* RFC 6455 Section 5.5.1: an empty body is valid. A 1-byte body cannot hold a
- * status code and fails the connection. The bytes after a 2-byte status code
- * must be UTF-8. The same check applies whether the CLOSE frame is handled
- * here or returned to the caller. */
+/* RFC 6455 §7.4.1/§7.4.2: 1000-1003, 1007-1014 and 3000-4999 may appear in a
+ * Close frame. Everything else (0-999, 1004-1006, 1015-2999, 5000+) fails the connection. */
+static bool ws_close_code_valid(uint16_t code)
+{
+    return (code >= 1000 && code <= 1003) ||
+           (code >= 1007 && code <= 1014) ||
+           (code >= 3000 && code <= 4999);
+}
+
+/* RFC 6455 §5.5.1: an empty body is valid. A 1-byte body cannot hold a status
+ * code and fails the connection. A forbidden status code (§7.4.1, §7.4.2)
+ * fails the connection. The bytes after a 2-byte status code must be UTF-8.
+ * The same check applies whether the CLOSE frame is handled here or returned
+ * to the caller. */
 static int ws_check_close_reason(transport_ws_t *ws, const char *buffer, int payload_len)
 {
     if (ws->frame_state.opcode != WS_OPCODE_CLOSE || buffer == NULL || payload_len == 0) {
@@ -620,6 +625,13 @@ static int ws_check_close_reason(transport_ws_t *ws, const char *buffer, int pay
     }
     if (payload_len < (int)sizeof(uint16_t)) {
         ESP_LOGE(TAG, "CLOSE payload of length 1 - protocol violation");
+        return ws_fail_connection(ws);
+    }
+    uint16_t code_network_order;
+    memcpy(&code_network_order, buffer, sizeof(code_network_order));
+    uint16_t code = ntohs(code_network_order);
+    if (!ws_close_code_valid(code)) {
+        ESP_LOGE(TAG, "CLOSE status code %u - protocol violation", code);
         return ws_fail_connection(ws);
     }
     ws_utf8_state_t reason_state = { 0 };
@@ -668,7 +680,7 @@ static int ws_read_header(esp_transport_handle_t t, char *buffer, int len, int t
     int payload_len;
 
     char ws_header[MAX_WEBSOCKET_HEADER_SIZE];
-    char *data_ptr = ws_header, mask;
+    char *data_ptr = ws_header;
     int rlen;
     ws->frame_state.header_received = false;
     if (ws->buffer_len == 0) {
@@ -680,7 +692,6 @@ static int ws_read_header(esp_transport_handle_t t, char *buffer, int len, int t
 
     // Receive and process header first (based on header size)
     int header = 2;
-    int mask_len = 4;
     if ((rlen = esp_transport_read_exact_size(ws, data_ptr, header, timeout_ms)) <= 0) {
         ESP_LOGE(TAG, "Error read data(%d)", rlen);
         return rlen;
@@ -690,7 +701,7 @@ static int ws_read_header(esp_transport_handle_t t, char *buffer, int len, int t
     ws->frame_state.opcode = (*data_ptr & 0x0F);
     uint8_t rsv = (*data_ptr & 0x70);
     data_ptr ++;
-    mask = ((*data_ptr >> 7) & 0x01);
+    bool mask = (*data_ptr & 0x80) != 0;
     payload_len = (*data_ptr & 0x7F);
     data_ptr++;
     ESP_LOGD(TAG, "Opcode: %d, mask: %d, len: %d, rsv: 0x%02X", ws->frame_state.opcode, mask, payload_len, rsv);
@@ -699,6 +710,12 @@ static int ws_read_header(esp_transport_handle_t t, char *buffer, int len, int t
     if (rsv != 0) {
         ESP_LOGE(TAG, "Non-zero RSV bits detected (rsv=0x%02X) - protocol violation, no extensions negotiated", rsv);
         return -1;
+    }
+
+    // RFC 6455 Section 5.1: a client MUST close the connection if it detects a masked frame
+    if (mask) {
+        ESP_LOGE(TAG, "Masked frame from server detected - protocol violation");
+        return ws_fail_connection(ws);
     }
 
     // RFC 6455 Section 5.2: Validate opcode (only 0x0-0x2 for data, 0x8-0xA for control are defined)
@@ -776,20 +793,6 @@ static int ws_read_header(esp_transport_handle_t t, char *buffer, int len, int t
         }
         return -1;
     }
-    if (mask) {
-        // Read the 4-byte masking key directly into the frame state. The caller's
-        // buffer must never be used as scratch here: it may be smaller than
-        // mask_len (4) and the MASK bit is attacker-controlled (servers must not
-        // mask per RFC 6455 5.1), which would otherwise cause an out-of-bounds write.
-        if (payload_len != 0 &&
-                (rlen = esp_transport_read_exact_size(ws, ws->frame_state.mask_key, mask_len, timeout_ms)) <= 0) {
-            ESP_LOGE(TAG, "Error read data(%d)", rlen);
-            return rlen;
-        }
-    } else {
-        memset(ws->frame_state.mask_key, 0, mask_len);
-    }
-
     ws->frame_state.payload_len = payload_len;
     ws->frame_state.bytes_remaining = payload_len;
 

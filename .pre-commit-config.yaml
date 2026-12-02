@@ -78,6 +78,17 @@ repos:
           - cmakelint==1.4.1
         files: 'CMakeLists.txt$|\.cmake$'
         exclude: '\/third_party\/'
+      - id: check-cmake-min-version
+        name: Check CMake minimum version
+        entry: tools/ci/check_cmake_min_version.py
+        language: python
+        files: 'CMakeLists[^/]*\.txt$|\.cmake$'
+      - id: check-cmake-min-version-test
+        name: Test CMake minimum version check
+        entry: python -m unittest tools/ci/test_check_cmake_min_version.py
+        language: python
+        files: 'tools/ci/(test_)?check_cmake_min_version\.py$'
+        pass_filenames: false
       - id: check-codeowners
         name: Validate Codeowner File
         entry: tools/ci/check_codeowners.py ci-check
@@ -253,7 +264,7 @@ repos:
         name: Lint rST files in docs folder using Sphinx Lint
         files: ^(docs/en|docs/zh_CN)/.*\.(rst|inc)$
   - repo: https://github.com/espressif/esp-idf-kconfig.git
-    rev: v3.10.0
+    rev: v3.14.0
     hooks:
       - id: check-kconfig-files
       - id: check-deprecated-kconfig-options

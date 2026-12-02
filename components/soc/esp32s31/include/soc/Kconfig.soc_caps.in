@@ -11,6 +11,10 @@ config SOC_ANA_CMPR_SUPPORTED
     bool
     default y
 
+config SOC_DAC_SUPPORTED
+    bool
+    default y
+
 config SOC_DEDICATED_GPIO_SUPPORTED
     bool
     default y
@@ -516,6 +520,10 @@ config SOC_DAC_SUPPORT_BUFFER_CFG
     default y
 
 config SOC_CACHE_WRITEBACK_SUPPORTED
+    bool
+    default y
+
+config SOC_CACHE_WRITEBACK_INVALIDATE_SUPPORTED
     bool
     default y
 

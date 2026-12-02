@@ -193,7 +193,7 @@
 .endm
 
 .macro mintthresh_csr_disable reg
-#if __riscv_zcmp && SOC_CPU_ZCMP_WORKAROUND
+#if __riscv_zcmp && SOC_CPU_ZCMP_WORKAROUND && !CONFIG_SECURE_ENABLE_TEE
     /* Workaround for triggering an interrupt even when mstatus.mie is 0, when cm.push is called. */
     li \reg, 0xff
     csrrw \reg, MINTTHRESH_CSR, \reg
@@ -201,7 +201,7 @@
 .endm
 
 .macro mintthresh_csr_restore reg
-#if __riscv_zcmp && SOC_CPU_ZCMP_WORKAROUND
+#if __riscv_zcmp && SOC_CPU_ZCMP_WORKAROUND && !CONFIG_SECURE_ENABLE_TEE
     csrw MINTTHRESH_CSR, \reg
 #endif
 .endm
@@ -269,6 +269,10 @@ _panic_handler:
 #endif
     li    t1, VECTORS_MCAUSE_INTBIT_MASK | VECTORS_MCAUSE_REASON_MASK
     and   s0, s0, t1
+
+#if CONFIG_RISCV_USER_MODE_TRAPS
+    rv_user_branch_if_user t1, .Lprivilege_exception_not_handled
+#endif /* CONFIG_RISCV_USER_MODE_TRAPS */
 
 #if ( SOC_CPU_COPROC_NUM > 0 )
     /* Check if the exception was cause by a coprocessor instruction. If this is the case, we have
@@ -369,6 +373,10 @@ _panic_handler_not_coproc:
 
 #endif /* ( SOC_CPU_COPROC_NUM > 0 ) */
 
+#if CONFIG_RISCV_USER_MODE_TRAPS
+    /* An exception from U-mode continues here */
+.Lprivilege_exception_not_handled:
+#endif /* CONFIG_RISCV_USER_MODE_TRAPS */
     /* Call panic_from_exception(sp) or panic_from_isr(sp)
      * depending on whether we have a pseudo excause or not.
      * If mcause's highest bit is 1, then an interrupt called this routine,

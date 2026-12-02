@@ -54,6 +54,7 @@ extern "C" {
 /* With the default value of FOSC_DFREQ = 100, RC_FAST clock frequency is 17.5 MHz +/- 7% */
 #define SOC_CLK_RC_FAST_FREQ_APPROX         17500000                            /*!< Approximate RC_FAST_CLK frequency in Hz */
 #define SOC_CLK_RC_SLOW_FREQ_APPROX         136000                              /*!< Approximate RC_SLOW_CLK frequency in Hz */
+#define SOC_CLK_RC_SLOW_SUPPORT_CALIBRATION (1)     /*!< RC_SLOW_CLK frequency can be measured with CLK_CAL_RC_SLOW */
 #define SOC_CLK_XTAL32K_FREQ_APPROX         32768                               /*!< Approximate XTAL32K_CLK frequency in Hz */
 
 /* Default clock accuracy values in ppm (parts per million) at different observation durations */
@@ -175,6 +176,7 @@ typedef enum {
                                                     Only in LP_SLEEP mode, select RTC_SLOW_CLK as the clock source;
                                                     In other non-LP_SLEEP mode, select RTC_FAST_CLK as the clock source; */
     SOC_MOD_CLK_LP_PERI,                       /*!< LP_PERI_CLK is derived from LP_DYN_FAST (configurable divider) */
+    SOC_MOD_CLK_RC_SLOW,                       /*!< RC_SLOW_CLK comes from the internal RC slow oscillator */
     SOC_MOD_CLK_INVALID,                       /*!< Indication of the end of the available module clock sources */
 } soc_module_clk_t;
 
@@ -501,9 +503,7 @@ typedef enum {
 
 ////////////////////////////////////////////////////DAC/////////////////////////////////////////////////////////////////
 /**
- * @note ESP32-S31 has a single DAC functional clock shared by the DMA (continuous) path
- *       and the Sintx (cosine) path. The two source enums below are kept separate to
- *       match the existing DAC driver APIs.
+ * @note ESP32-S31 has a single DAC functional clock shared by all data path (DMA/sintx/oneshot)
  */
 
 /**
@@ -517,7 +517,7 @@ typedef enum {
  */
 typedef enum {
     DAC_DIGI_CLK_SRC_XTAL = SOC_MOD_CLK_XTAL,           /*!< Select XTAL as the source clock */
-    DAC_DIGI_CLK_SRC_LP_FAST = SOC_MOD_CLK_RTC_FAST,    /*!< Select LP_FAST as the source clock */
+    DAC_DIGI_CLK_SRC_RTC_FAST = SOC_MOD_CLK_RTC_FAST,    /*!< Select RTC_FAST as the source clock */
     DAC_DIGI_CLK_SRC_DEFAULT = SOC_MOD_CLK_XTAL,        /*!< Select XTAL as the default source clock */
 } soc_periph_dac_digi_clk_src_t;
 
@@ -533,9 +533,23 @@ typedef enum {
  */
 typedef enum {
     DAC_COSINE_CLK_SRC_XTAL = SOC_MOD_CLK_XTAL,         /*!< Select XTAL as the source clock */
-    DAC_COSINE_CLK_SRC_LP_FAST = SOC_MOD_CLK_RTC_FAST,  /*!< Select LP_FAST as the source clock */
+    DAC_COSINE_CLK_SRC_RTC_FAST = SOC_MOD_CLK_RTC_FAST,  /*!< Select RTC_FAST as the source clock */
     DAC_COSINE_CLK_SRC_DEFAULT = SOC_MOD_CLK_XTAL,      /*!< Select XTAL as the default source clock */
 } soc_periph_dac_cosine_clk_src_t;
+
+/**
+ * @brief Array initializer for all supported clock sources of DAC oneshot output
+ */
+#define SOC_DAC_ONESHOT_CLKS {SOC_MOD_CLK_XTAL, SOC_MOD_CLK_RTC_FAST}
+
+/**
+ * @brief DAC oneshot clock source
+ */
+typedef enum {
+    DAC_ONESHOT_CLK_SRC_XTAL = SOC_MOD_CLK_XTAL,         /*!< Select XTAL as the source clock */
+    DAC_ONESHOT_CLK_SRC_RTC_FAST = SOC_MOD_CLK_RTC_FAST,  /*!< Select RTC_FAST as the source clock */
+    DAC_ONESHOT_CLK_SRC_DEFAULT = SOC_MOD_CLK_XTAL,      /*!< Select XTAL as the default source clock */
+} soc_periph_dac_oneshot_clk_src_t;
 
 //////////////////////////////////////////////////TWAI//////////////////////////////////////////////////////////////////
 

@@ -101,6 +101,13 @@
 #define BTA_AV_CODEC_AAC_INCLUDED   TRUE
 #define A2D_AV_CODEC_AAC_INCLUDED   TRUE
 #endif
+#if (UC_BT_A2DP_CODEC_VENDOR_ENABLED == TRUE)
+#define BTC_AV_CODEC_VENDOR_INCLUDED TRUE
+#define BTA_AV_CODEC_VENDOR_INCLUDED TRUE
+#define A2D_AV_CODEC_VENDOR_INCLUDED TRUE
+/* LOSC + media type + codec type + vendor ID (4) + codec ID (2) + value octets */
+#define AVDT_CODEC_SIZE             (9 + UC_BT_A2DP_CODEC_VENDOR_VALUE_LEN_MAX)
+#endif
 #if UC_BT_AVRCP_CT_COVER_ART_ENABLED
 #define BTA_AV_CA_INCLUDED          TRUE
 #define BTC_AV_CA_INCLUDED          TRUE
@@ -354,6 +361,14 @@
 #define BLE_42_SCAN_EN       TRUE
 #else
 #define BLE_42_SCAN_EN       FALSE
+#endif
+
+/* Scan own address type isolated from global addr_mgnt_cb. Default FALSE
+ * keeps the legacy behavior: set_scan_params overwrites own_addr_type. */
+#if (UC_BT_BLE_SCAN_OWN_ADDR_SEPARATE == TRUE)
+#define BLE_SCAN_OWN_ADDR_SEPARATE   TRUE
+#else
+#define BLE_SCAN_OWN_ADDR_SEPARATE   FALSE
 #endif
 
 #if (UC_BT_BLE_50_EXTEND_ADV_EN == TRUE)
@@ -1673,6 +1688,12 @@
 #define L2CAP_LE_COC_MPS                UC_BT_BLE_L2CAP_COC_MPS
 #endif
 
+/* Maximum number of SDUs held for transmission on one LE CoC channel from
+ * CONFIG_BT_BLE_L2CAP_COC_MAX_XMIT_SDU. */
+#ifndef L2CAP_LE_COC_MAX_XMIT_SDU
+#define L2CAP_LE_COC_MAX_XMIT_SDU       UC_BT_BLE_L2CAP_COC_MAX_XMIT_SDU
+#endif
+
 #ifndef BLE_L2CAP_COC_CLIENT_INCLUDED
 #if (BLE_L2CAP_COC_INCLUDED == TRUE) && (GATTC_INCLUDED == TRUE)
 #define BLE_L2CAP_COC_CLIENT_INCLUDED     TRUE
@@ -2532,9 +2553,13 @@
 #define BNEP_MAX_XMITQ_DEPTH        20
 #endif
 
-/* Maximum number BNEP of connections supported. */
+/* Maximum number of BNEP connections. One per ACL link. */
 #ifndef BNEP_MAX_CONNECTIONS
-#define BNEP_MAX_CONNECTIONS        7
+#ifdef MAX_ACL_CONNECTIONS
+#define BNEP_MAX_CONNECTIONS        MAX_ACL_CONNECTIONS
+#else
+#define BNEP_MAX_CONNECTIONS        3
+#endif
 #endif
 
 
@@ -2655,9 +2680,18 @@
 #define PAN_SUPPORTS_DEBUG_DUMP             FALSE
 #endif
 
-/* Maximum number of PAN connections allowed */
+/* Maximum number of PAN connections. One per ACL link. */
 #ifndef MAX_PAN_CONNS
-#define MAX_PAN_CONNS                    7
+#ifdef MAX_ACL_CONNECTIONS
+#define MAX_PAN_CONNS               MAX_ACL_CONNECTIONS
+#else
+#define MAX_PAN_CONNS               3
+#endif
+#endif
+
+/* BTA and BTC connection slots. Same limit as the PAN and BNEP control blocks. */
+#ifndef BTA_PAN_NUM_CONN
+#define BTA_PAN_NUM_CONN            MAX_PAN_CONNS
 #endif
 
 /* Default service name for NAP role */

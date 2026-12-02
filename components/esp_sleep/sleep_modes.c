@@ -1176,12 +1176,30 @@ static esp_err_t SLEEP_FN_ATTR esp_sleep_start(uint32_t sleep_flags, esp_sleep_m
     }
 #endif
     // Restore CPU frequency (Will fallback to rtc_clk_cpu_freq_set_config if PLL source is not configured.)
-    rtc_clk_cpu_freq_set_config_fast(&cpu_freq_config);
 #if SOC_PM_SUPPORT_PMU_MODEM_STATE && !SOC_PM_BBPLL_PD_IN_MODEM_STATE
     if (pmu_sleep_pll_already_enabled()) {
-        rtc_clk_modem_pll_lock_release();
-    }
+        /* While the lock is held the PMU forces the HP_ROOT mux, so the PCR dividers
+         * written here take effect on that forced root, which may differ from the root
+         * the restored dividers were computed for. The order below must therefore follow
+         * the root the dividers belong to. */
+        const uint32_t xtal_freq_mhz = (uint32_t)rtc_clk_xtal_freq_get();
+        if (cpu_freq_config.source_freq_mhz <= xtal_freq_mhz) {
+            /* Low frequency sources AHB divider value are typically 1, set while the PLL root is forced would
+             * overclock the bus, and on a forced XTAL root they would simply not be in effect yet. Release first. */
+            rtc_clk_modem_state_mux_lock_release();
+            rtc_clk_cpu_freq_set_config_fast(&cpu_freq_config);
+        } else {
+            /* PLL dividers match the root currently forced, so program them before
+             * releasing; the reverse order would run the PLL root with the non-PLL
+             * dividers. On an XTAL-forced target this only under-clocks the bus. */
+            rtc_clk_cpu_freq_set_config_fast(&cpu_freq_config);
+            rtc_clk_modem_state_mux_lock_release();
+        }
+    } else
 #endif
+    {
+        rtc_clk_cpu_freq_set_config_fast(&cpu_freq_config);
+    }
     esp_sleep_execute_event_callbacks(SLEEP_EVENT_SW_CLK_READY, (void *)0);
 
     if (!deep_sleep) {
@@ -1461,9 +1479,10 @@ static SLEEP_FN_ATTR esp_err_t sleep_smp_cpu_sleep_prepare(void)
     esp_err_t ipc_isr_err = ESP_OK;
     esp_ipc_isr_stall_other_cpu();
 #else
-    /* Dual-core PM_ENABLE selects THREAD_SAFE_CLAIM, so auto light sleep always takes
-     * the blocking path above. This safe-stall fallback is for non-PM callers of
-     * esp_light_sleep_start(): reject and let the upper layer decide whether to retry.
+    /* FREERTOS_PORT_THREAD_SAFE_CLAIM is enabled by default on multicore targets, so this
+     * path is only compiled in when the user explicitly disables it. The other CPU may be
+     * in an ISR or critical section, so use the safe stall: reject the sleep request on
+     * contention and let the upper layer decide whether to retry.
      */
     esp_err_t ipc_isr_err = esp_ipc_isr_stall_other_cpu_safe();
 #endif

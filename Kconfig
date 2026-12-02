@@ -486,6 +486,8 @@ mainmenu "Espressif IoT Development Framework Configuration"
                 the ZCMP extension for source files that contain functions which may
                 execute while mstatus.mie = 0.
 
+                With ESP-TEE enabled, the TEE image is always built without ZCMP.
+
         menu "LLVM optimizations"
             depends on IDF_TOOLCHAIN_CLANG && IDF_TARGET_ESP32P4
 
@@ -990,6 +992,13 @@ mainmenu "Espressif IoT Development Framework Configuration"
             depends on IDF_TARGET_ARCH_RISCV && !IDF_TARGET_ESP32C2 && !IDF_TARGET_ESP32C3
             help
                 Define _GLIBCXX_HAVE_ATOMIC_LOCK_POLICY=1 when compiling C++ code.
+                picolibc does not get this explicit define.
+
+                With GCC and picolibc, pass -specs=atomic_lock_policy.specs
+                instead. That specs file defines the same macro and links
+                libstdc++_atomic_lock_policy instead of libstdc++, so prebuilt
+                libstdc++ objects use the same lock-free policy. The library
+                is provided for picolibc multilibs that include the A extension.
 
                 libstdc++ selects between a lock-free and a mutex-based policy for
                 std::shared_ptr reference counting based on this macro. Enabling this
@@ -1087,11 +1096,11 @@ mainmenu "Espressif IoT Development Framework Configuration"
 
     menu "Component config"
         comment "!!! MINIMAL_BUILD is enabled !!!"
-        depends on "${IDF_MINIMAL_BUILD}"
+            depends on "${IDF_MINIMAL_BUILD}"
         comment "Only common components and those transitively required by the main component are listed"
-        depends on "${IDF_MINIMAL_BUILD}"
+            depends on "${IDF_MINIMAL_BUILD}"
         comment "If a component configuration is missing, please add it to the main component's requirements"
-        depends on "${IDF_MINIMAL_BUILD}"
+            depends on "${IDF_MINIMAL_BUILD}"
 
         source "$COMPONENT_KCONFIGS_SOURCE_FILE"
 

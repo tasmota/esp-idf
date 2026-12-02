@@ -886,7 +886,7 @@ static esp_err_t i2c_param_master_config(i2c_bus_handle_t handle, const i2c_mast
 {
     i2c_hal_context_t *hal = &handle->hal;
 
-    ESP_RETURN_ON_ERROR(i2c_common_set_pins(handle), TAG, "i2c master set pin failed");
+    ESP_RETURN_ON_ERROR(i2c_common_init_pins(handle), TAG, "i2c master init pin failed");
     soc_module_clk_t clk_source = i2c_conf->clk_source;
     ESP_RETURN_ON_ERROR(i2c_select_periph_clock(handle, clk_source), TAG, "i2c select clock failed");
     handle->clk_src = i2c_conf->clk_source;
@@ -1066,7 +1066,7 @@ esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *bus_config, i2c_mast
 #endif // SOC_I2C_SUPPORT_SLEEP_RETENTION
 
     // always allocate memory from internal memory because the driver object contains atomic variables
-    i2c_master = heap_caps_calloc(1, sizeof(i2c_master_bus_t) + 20 * sizeof(i2c_transaction_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    i2c_master = heap_caps_calloc(1, sizeof(i2c_master_bus_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
     ESP_GOTO_ON_FALSE(i2c_master, ESP_ERR_NO_MEM, err, TAG, "no memory for i2c master bus");
 
@@ -1146,9 +1146,10 @@ esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *bus_config, i2c_mast
             // sanity check
             assert(i2c_master->trans_queues[i]);
         }
+        // Fill the ready queue with empty transactions. The content doesn't matter,
+        // a transaction is always filled in before it's moved to the progress queue.
         i2c_transaction_t trans_pre = {};
         for (int i = 0; i < bus_config->trans_queue_depth ; i++) {
-            trans_pre = i2c_master->i2c_trans_pool[i];
             ESP_GOTO_ON_FALSE(xQueueSend(i2c_master->trans_queues[I2C_TRANS_QUEUE_READY], &trans_pre, 0) == pdTRUE,
                               ESP_ERR_INVALID_STATE, err, TAG, "ready queue full");
         }
@@ -1485,6 +1486,8 @@ esp_err_t i2c_master_execute_defined_operations(i2c_master_dev_handle_t i2c_dev,
 #if CONFIG_I2C_ISR_IRAM_SAFE
             ESP_RETURN_ON_FALSE(esp_ptr_internal(i2c_operation[i].read.data), ESP_ERR_INVALID_ARG, TAG, "read buffer not in internal RAM");
 #endif
+            ESP_RETURN_ON_FALSE(i2c_operation[i].read.ack_value != I2C_NACK_VAL || i2c_operation[i].read.total_bytes == 1,
+                                ESP_ERR_INVALID_ARG, TAG, "NACK read must contain exactly one byte");
             i2c_ops[i].hw_cmd.op_code = I2C_LL_CMD_READ;
             i2c_ops[i].hw_cmd.ack_val = i2c_operation[i].read.ack_value;
             i2c_ops[i].data = i2c_operation[i].read.data;

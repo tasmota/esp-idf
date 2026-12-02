@@ -171,8 +171,6 @@ TEST_CASE("SPI Master clk_source and divider accuracy", "[spi]")
                 devcfg.clock_speed_hz /= 2; //rc_fast have bad accuracy, test at low speed
             }
             TEST_ESP_OK(spi_bus_add_device(TEST_SPI_HOST, &devcfg, &handle));
-            // one trans first to trigger lazy load
-            TEST_ESP_OK(spi_device_polling_transmit(handle, &trans));
 
             // test single tx/rx under full duplex mode, refer to `TEST_CASE_MULTIPLE_DEVICES("SPI Master: FD, DMA, Master Single Direction Test"...`
             if (!(devcfg.flags && SPI_DEVICE_HALFDUPLEX)) {
@@ -186,6 +184,9 @@ TEST_CASE("SPI Master clk_source and divider accuracy", "[spi]")
             spi_device_get_actual_freq(handle, &real_freq_khz);
             // (byte_len * 8 / real_freq_hz) * 1000 000, (unit)us
             int trans_cost_us_predict = (float)TEST_CLK_BYTE_LEN * 8 * 1000 / real_freq_khz;
+
+            // one trans first to trigger lazy load
+            TEST_ESP_OK(spi_device_polling_transmit(handle, &trans));
 
             // transaction and measure time
             start = esp_timer_get_time();
@@ -1002,8 +1003,14 @@ TEST_CASE("SPI Master DMA manually unaligned RX test", "[spi]")
     spi_device_interface_config_t devcfg = SPI_DEVICE_TEST_DEFAULT_CONFIG();
     TEST_ESP_OK(spi_bus_add_device(TEST_SPI_HOST, &devcfg, &dev0));
 
-    WORD_ALIGNED_ATTR uint8_t tx_data[8] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
-    WORD_ALIGNED_ATTR uint8_t rx_data[8] = {0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA};
+    // With SPI_TRANS_DMA_BUFFER_ALIGN_MANUAL the driver uses the buffers directly, so they must be DMA capable.
+    uint8_t *tx_data = heap_caps_malloc(8, MALLOC_CAP_DMA);
+    uint8_t *rx_data = heap_caps_malloc(8, MALLOC_CAP_DMA);
+    TEST_ASSERT_NOT_NULL(tx_data);
+    TEST_ASSERT_NOT_NULL(rx_data);
+    const uint8_t tx_pattern[8] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+    memcpy(tx_data, tx_pattern, sizeof(tx_pattern));
+    memset(rx_data, 0xAA, 8);
     spi_transaction_t trans_cfg = {
         .tx_buffer        = tx_data,
         .rx_buffer        = rx_data,
@@ -1019,6 +1026,8 @@ TEST_CASE("SPI Master DMA manually unaligned RX test", "[spi]")
 
     TEST_ESP_OK(spi_bus_remove_device(dev0));
     TEST_ESP_OK(spi_bus_free(TEST_SPI_HOST));
+    free(tx_data);
+    free(rx_data);
 }
 #endif
 

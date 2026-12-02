@@ -127,6 +127,38 @@ typedef struct {
 } i2s_dma_t;
 
 /**
+ * @brief Duplex candidate information extracted from channel configuration
+ * @note  Used by the generic duplex constitution function to check whether two channels can form duplex.
+ *        Two channels can share the BCLK/WS lines only when the BCLK/WS configurations are identical
+ *        and the per-frame bit count (sample_rate * total_frame_bits) is the same. The slot layout,
+ *        clock source, external clock frequency and MCLK configuration are allowed to differ as long
+ *        as the BCLK/WS frequency and frame timing match.
+ */
+typedef struct {
+    int ws_pin;                 /*!< WS GPIO pin number, -1 if unused */
+    int bclk_pin;               /*!< BCLK GPIO pin number, -1 if unused */
+    uint32_t sample_rate_hz;    /*!< Sample rate in Hz */
+    uint32_t total_frame_bits;  /*!< Total bits per frame: total_slot * slot_bit_width */
+    i2s_clock_src_t clk_src;    /*!< Clock source (informational, not compared) */
+    bool bclk_inv;              /*!< Whether the BCLK is inverted */
+    bool ws_inv;                /*!< Whether the WS is inverted */
+} i2s_duplex_candidate_t;
+
+/**
+ * @brief Try to constitute full-duplex between two channels on the same controller
+ * @note  The two channels can constitute full-duplex only when they share the same valid WS/BCK pins,
+ *        the same BCLK/WS invert flags, the same sample rate and the same total frame bits.
+ *        The slot layout, clock source, external clock frequency and MCLK configuration may differ
+ *        as long as the BCLK/WS frequency and frame timing match (e.g. STD 2ch/32bit can pair
+ *        with TDM 4ch/16bit).
+ *        If the conditions match, mark the controller as full-duplex. If both channels are master,
+ *        the later one is forced to slave.
+ * @param handle       Current channel being initialized
+ * @param candidate    Duplex configuration of the current channel
+ */
+void i2s_channel_try_to_constitute_duplex(i2s_chan_handle_t handle, const i2s_duplex_candidate_t *candidate);
+
+/**
  * @brief i2s controller level configurations
  * @note  Both i2s rx and tx channel are under its control
  */
@@ -181,7 +213,7 @@ struct i2s_channel_obj_t {
     SemaphoreHandle_t       mutex;          /*!< Mutex semaphore for the channel operations */
     SemaphoreHandle_t       binary;         /*!< Binary semaphore for writing / reading / enabling / disabling */
 #if CONFIG_PM_ENABLE
-    esp_pm_lock_handle_t    pm_lock;        /*!< Power management lock, to avoid apb clock frequency changes while i2s is working */
+    esp_pm_lock_handle_t    pm_lock;        /*!< Power management lock held while the channel is enabled */
 #endif
     QueueHandle_t           msg_queue;      /*!< Message queue handler, used for transporting data between interrupt and read/write task */
     uint64_t                reserve_gpio_mask; /*!< The gpio mask that has been reserved by I2S */
@@ -353,6 +385,25 @@ void i2s_output_gpio_revoke(i2s_chan_handle_t handle, uint64_t gpio_mask);
  *      - ESP_ERR_NOT_FOUND     No available I2S port found
  */
 esp_err_t i2s_channel_change_port(i2s_chan_handle_t handle, int id);
+#endif
+
+#if CONFIG_PM_ENABLE
+/**
+ * @brief Check whether the clock source requires the APB frequency to remain fixed
+ *
+ * @param clk_src I2S clock source
+ * @return True if an APB frequency lock is required while the clock source is in use
+ */
+bool i2s_clk_src_requires_apb_lock(i2s_clock_src_t clk_src);
+
+/**
+ * @brief Select the power-management lock held while an I2S channel is enabled.
+ *
+ * A DMA buffer in PSRAM requires the maximum CPU frequency. A clock source
+ * which requires a fixed APB frequency uses an APB frequency lock.
+ * Other clock sources only need to be kept active by blocking light sleep.
+ */
+esp_pm_lock_type_t i2s_select_pm_lock_type(bool dma_buf_in_psram, i2s_clock_src_t clk_src);
 #endif
 
 #ifdef __cplusplus

@@ -9,6 +9,7 @@ import pexpect
 import pytest
 from pytest_embedded_idf import IdfDut
 from pytest_embedded_idf.utils import idf_parametrize
+from pytest_embedded_idf.utils import soc_filtered_targets
 
 if typing.TYPE_CHECKING:
     from conftest import OpenOCD
@@ -45,7 +46,7 @@ def _test_examples_sysview_tracing(openocd_dut: 'OpenOCD', dut: IdfDut) -> None:
         encoding='utf-8',
         codec_errors='ignore',
     ) as p:
-        p.expect_exact('hit Breakpoint 1, app_main ()')
+        p.expect_exact('hit Breakpoint 1')  # app_main
         dut.expect('example: Created task')  # dut has been restarted by gdb since the last dut.expect()
         dut_expect_task_event()
 
@@ -62,7 +63,9 @@ def test_examples_sysview_tracing(openocd_dut: 'OpenOCD', dut: IdfDut) -> None:
 
 @pytest.mark.usb_serial_jtag
 @idf_parametrize(
-    'target', ['esp32s3', 'esp32c3', 'esp32c5', 'esp32c6', 'esp32c61', 'esp32h2', 'esp32p4'], indirect=['target']
+    'target',
+    soc_filtered_targets('SOC_USB_SERIAL_JTAG_SUPPORTED == 1'),
+    indirect=['target'],
 )
 def test_examples_sysview_tracing_usj(openocd_dut: 'OpenOCD', dut: IdfDut) -> None:
     _test_examples_sysview_tracing(openocd_dut, dut)

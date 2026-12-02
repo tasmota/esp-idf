@@ -64,14 +64,19 @@ typedef const uint8_t* cert_t;
 
 static bundle_t s_crt_bundle;
 
-// Read a 16-bit value stored in little-endian format from the given address
+/* Read little-endian values byte-wise: bundle fields are byte-packed with no
+ * alignment guarantee, and a misaligned load from flash can spuriously fault
+ * on chips with SOC_CPU_MISALIGNED_ACCESS_ON_PMP_MISMATCH_ISSUE (DIG-694).
+ */
 static uint16_t get16_le(const uint8_t* ptr)
 {
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
-    return *((const uint16_t*)ptr);
-#else
-    return (((uint16_t)ptr[1]) << 8) | ptr[0];
-#endif
+    return (uint16_t)ptr[0] | ((uint16_t)ptr[1] << 8);
+}
+
+static uint32_t get32_le(const uint8_t* ptr)
+{
+    return (uint32_t)ptr[0] | ((uint32_t)ptr[1] << 8)
+           | ((uint32_t)ptr[2] << 16) | ((uint32_t)ptr[3] << 24);
 }
 
 static uint16_t esp_crt_get_name_len(const cert_t cert)
@@ -94,14 +99,16 @@ static const uint8_t* esp_crt_get_key(const cert_t cert)
     return esp_crt_get_name(cert) + esp_crt_get_name_len(cert);
 }
 
-static uint16_t esp_crt_get_len(const cert_t cert)
+static uint32_t esp_crt_get_len(const cert_t cert)
 {
-    return CRT_HEADER_SIZE + esp_crt_get_name_len(cert) + esp_crt_get_key_len(cert);
+    /* Widened to uint32_t: name_len and key_len are each uint16_t, so their sum plus the
+     * header can exceed UINT16_MAX and would otherwise wrap, under-reporting the cert size. */
+    return (uint32_t)CRT_HEADER_SIZE + (uint32_t)esp_crt_get_name_len(cert) + (uint32_t)esp_crt_get_key_len(cert);
 }
 
 static uint32_t esp_crt_get_cert_offset(const bundle_t bundle, const uint32_t index)
 {
-    return ((const uint32_t*)bundle)[index];
+    return get32_le(bundle + index * sizeof(uint32_t));
 }
 
 static uint32_t esp_crt_get_certcount(const bundle_t bundle)
@@ -170,9 +177,10 @@ cleanup:
     return ret;
 }
 
-static cert_t esp_crt_find_cert(const unsigned char* const issuer, const size_t issuer_len)
+/* Binary search on the DER subject name; returns the bundle entry or NULL */
+static cert_t esp_crt_find_cert(const unsigned char* const name, const size_t name_len)
 {
-    if (unlikely(issuer == NULL || issuer_len == 0)) {
+    if (unlikely(name == NULL || name_len == 0)) {
         return NULL;
     }
 
@@ -188,10 +196,10 @@ static cert_t esp_crt_find_cert(const unsigned char* const issuer, const size_t 
         cert = esp_crt_get_cert(s_crt_bundle, middle);
         cert_name_len = esp_crt_get_name_len(cert);
 
-        // Issuers are in DER encoding, with lengths encoded in the content; if valid DER, differing lengths
+        // Names are in DER encoding, with lengths encoded in the content; if valid DER, differing lengths
         // are reflected in differing content.
         // Still, we won't try to memcmp beyond the given length:
-        int cmp_res = memcmp(issuer, esp_crt_get_name(cert), MIN(issuer_len, cert_name_len));
+        int cmp_res = memcmp(name, esp_crt_get_name(cert), MIN(name_len, cert_name_len));
 
         if (unlikely(cmp_res == 0)) {
             return cert;
@@ -209,9 +217,10 @@ static cert_t esp_crt_find_cert(const unsigned char* const issuer, const size_t 
 
 /* This callback is called for every certificate in the chain. If the chain
  * is proper each intermediate certificate is validated through its parent
- * in the x509_crt_verify_chain() function. So this callback should
- * only verify the first untrusted link in the chain is signed by the
- * root certificate in the trusted bundle
+ * in the x509_crt_verify_chain() function. So this callback only has to
+ * decide about the first untrusted link in the chain: either it is a
+ * cross-signed copy of a root in the trusted bundle, or it must be signed
+ * by a root in the trusted bundle.
 */
 int esp_crt_verify_callback(void *buf, mbedtls_x509_crt* const crt, const int depth, uint32_t* const flags)
 {
@@ -233,6 +242,22 @@ int esp_crt_verify_callback(void *buf, mbedtls_x509_crt* const crt, const int de
 
     ESP_LOGD(TAG, "%" PRIu16 " certificates in bundle", (uint16_t)esp_crt_get_certcount(s_crt_bundle));
 
+    /* A certificate mbedtls could not chain to a trusted CA may be a
+       cross-signed copy of a root the bundle already trusts. Its subject and
+       public key then match a bundle entry, and mbedtls has already verified
+       the chain below it against that key, so the cross-signer need not be
+       in the bundle. Limit: mbedtls has no CA list here and cannot stop at a
+       trusted certificate, so if the server also sends the cross-signer's
+       root, the path extends to that untrusted root and verification fails. */
+    const cert_t self = esp_crt_find_cert(child->subject_raw.p, child->subject_raw.len);
+    if (self != NULL && child->pk_raw.len == esp_crt_get_key_len(self) &&
+            memcmp(child->pk_raw.p, esp_crt_get_key(self), child->pk_raw.len) == 0) {
+        ESP_LOGI(TAG, "Certificate validated (cross-signed copy of a trusted root)");
+        *flags = 0;
+        return 0;
+    }
+
+    /* Otherwise the certificate must be signed by a root in the bundle */
     cert_t cert = esp_crt_find_cert(child->issuer_raw.p, child->issuer_raw.len);
 
     if (likely(cert != NULL)) {
@@ -280,16 +305,15 @@ static bool esp_crt_check_bundle(const uint8_t* const x509_bundle, const size_t 
         return false;
     }
 
-    // Pointer to the first offset entry
-    const uint32_t* offsets = (const uint32_t*)x509_bundle;
-
-    if (unlikely(offsets[0] == 0 || (offsets[0] % sizeof(uint32_t)) != 0)) {
+    // The bundle base may be unaligned; read offsets byte-wise via esp_crt_get_cert_offset()
+    if (unlikely(esp_crt_get_cert_offset(x509_bundle, 0) == 0
+                 || (esp_crt_get_cert_offset(x509_bundle, 0) % sizeof(uint32_t)) != 0)) {
         // First offset is invalid.
         // The first certificate must start after N uint32_t offset values.
         return false;
     }
 
-    if (unlikely(offsets[0] >= bundle_size)) {
+    if (unlikely(esp_crt_get_cert_offset(x509_bundle, 0) >= bundle_size)) {
         // First cert starts beyond end of bundle
         return false;
     }
@@ -301,16 +325,36 @@ static bool esp_crt_check_bundle(const uint8_t* const x509_bundle, const size_t 
         return false;
     }
 
+    if (unlikely(num_certs == 0)) {
+        // No certificates: the loops below compute num_certs - 1, which would underflow.
+        return false;
+    }
+
     // Check all offsets for consistency with certificate data
     for (uint32_t i = 0; i < num_certs - 1; ++i) {
-        const uint32_t off = offsets[i];
+        const uint32_t off = esp_crt_get_cert_offset(x509_bundle, i);
+        if (unlikely((uint64_t)off + CRT_HEADER_SIZE > bundle_size)) {
+            return false;
+        }
         cert_t cert = x509_bundle + off;
         // The next offset in the list must point to right after the current cert
         const uint32_t expected_next_offset = off + esp_crt_get_len(cert);
 
-        if (unlikely(offsets[i + 1] != expected_next_offset || expected_next_offset >= bundle_size)) {
+        if (unlikely(esp_crt_get_cert_offset(x509_bundle, i + 1) != expected_next_offset
+                     || expected_next_offset >= bundle_size)) {
             return false;
         }
+    }
+
+    // The loop above stops at num_certs - 1, so the final certificate's extent is never
+    // validated; check it explicitly so its key data cannot run past the bundle (CWE-125).
+    const uint32_t last_off = esp_crt_get_cert_offset(x509_bundle, num_certs - 1);
+    if (unlikely((uint64_t)last_off + CRT_HEADER_SIZE > bundle_size)) {
+        return false;
+    }
+    const uint32_t last_len = esp_crt_get_len(x509_bundle + last_off);
+    if (unlikely((uint64_t)last_off + last_len > bundle_size)) {
+        return false;
     }
 
     // All checks passed.

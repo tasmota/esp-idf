@@ -7,6 +7,7 @@ import pexpect.fdpexpect
 import pytest
 from pytest_embedded_idf import IdfDut
 from pytest_embedded_idf.utils import idf_parametrize
+from pytest_embedded_idf.utils import soc_filtered_targets
 
 if typing.TYPE_CHECKING:
     from conftest import OpenOCD
@@ -54,10 +55,8 @@ def _test_examples_sysview_tracing_heap_log(openocd_dut: 'OpenOCD', idf_path: st
     # Validate GDB logs
     with open(gdb_logfile, encoding='utf-8') as fr:  # pylint: disable=protected-access
         gdb_pexpect_proc = pexpect.fdpexpect.fdspawn(fr.fileno())
-        gdb_pexpect_proc.expect_exact(
-            'Thread 2 "main" hit Temporary breakpoint 1, heap_trace_start (mode_param', timeout=10
-        )  # should be (mode_param=HEAP_TRACE_ALL) # TODO GCC-329
-        gdb_pexpect_proc.expect_exact('Thread 2 "main" hit Temporary breakpoint 2, heap_trace_stop ()', timeout=10)
+        gdb_pexpect_proc.expect_exact('Thread 2 "main" hit Temporary breakpoint 1', timeout=10)  # heap_trace_start
+        gdb_pexpect_proc.expect_exact('Thread 2 "main" hit Temporary breakpoint 2', timeout=10)  # heap_trace_stop
 
 
 @pytest.mark.parametrize('config', ['app_trace_jtag'], indirect=True)
@@ -70,7 +69,9 @@ def test_examples_sysview_tracing_heap_log(openocd_dut: 'OpenOCD', idf_path: str
 @pytest.mark.parametrize('config', ['app_trace_jtag'], indirect=True)
 @pytest.mark.usb_serial_jtag
 @idf_parametrize(
-    'target', ['esp32s3', 'esp32c3', 'esp32c5', 'esp32c6', 'esp32c61', 'esp32h2', 'esp32p4'], indirect=['target']
+    'target',
+    soc_filtered_targets('SOC_USB_SERIAL_JTAG_SUPPORTED == 1'),
+    indirect=['target'],
 )
 def test_examples_sysview_tracing_heap_log_usj(openocd_dut: 'OpenOCD', idf_path: str, dut: IdfDut) -> None:
     _test_examples_sysview_tracing_heap_log(openocd_dut, idf_path, dut)

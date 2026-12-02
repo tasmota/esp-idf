@@ -17,11 +17,13 @@
 #include "hal/mspi_ll.h"
 #if !ESP_TEE_BUILD
 #include "esp_private/esp_cache_private.h"
+#include "hal/cache_ll.h"
 #else
 #include "hal/cache_ll.h"
 #include "hal/cache_hal.h"
 #endif
 #include "esp_private/cache_utils.h"
+#include "esp_cpu.h"
 #include "esp_private/mspi_timing_tuning.h"
 #include "esp_private/mspi_timing_config.h"
 #include "esp_private/mspi_timing_by_mspi_delay.h"
@@ -568,6 +570,9 @@ void mspi_timing_change_speed_mode_cache_safe(bool switch_down)
     esp_cache_freeze_ext_mem_cache();
 #else
     /* NOTE: [ESP-TEE] Check implementation when SoCs with 2-level cache are supported */
+#if SOC_BRANCH_PREDICTOR_SUPPORTED
+    esp_cpu_branch_prediction_disable();
+#endif
     cache_hal_freeze(CACHE_LL_LEVEL_EXT_MEM, CACHE_TYPE_ALL);
 #endif
 #endif  //#if SOC_CACHE_FREEZE_SUPPORTED
@@ -599,6 +604,9 @@ void mspi_timing_change_speed_mode_cache_safe(bool switch_down)
     esp_cache_unfreeze_ext_mem_cache();
 #else
     cache_hal_unfreeze(CACHE_LL_LEVEL_EXT_MEM, CACHE_TYPE_ALL);
+#if SOC_BRANCH_PREDICTOR_SUPPORTED
+    esp_cpu_branch_prediction_enable();
+#endif
 #endif
 #endif  //#if SOC_CACHE_FREEZE_SUPPORTED
 
@@ -633,8 +641,21 @@ static void restore_cache(uint32_t cpuid, uint32_t saved_state)
 }
 #else // ESP_TEE_BUILD
 
-#define disable_cache(cpuid, saved_state) spi_flash_disable_cache(cpuid, saved_state)
-#define restore_cache(cpuid, saved_state) spi_flash_restore_cache(cpuid, saved_state)
+static void disable_cache(uint32_t cpuid, uint32_t *saved_state)
+{
+#if SOC_BRANCH_PREDICTOR_SUPPORTED
+    esp_cpu_branch_prediction_disable();
+#endif
+    spi_flash_disable_cache(cpuid, saved_state);
+}
+
+static void restore_cache(uint32_t cpuid, uint32_t saved_state)
+{
+    spi_flash_restore_cache(cpuid, saved_state);
+#if SOC_BRANCH_PREDICTOR_SUPPORTED
+    esp_cpu_branch_prediction_enable();
+#endif
+}
 
 #endif
 

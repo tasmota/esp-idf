@@ -12,6 +12,7 @@ from typing import Union
 import pexpect
 import pytest
 from pytest_embedded_idf.utils import idf_parametrize
+from pytest_embedded_idf.utils import soc_filtered_targets
 from test_panic_util import PanicTestDut
 
 TARGETS_XTENSA_SINGLE_CORE = ['esp32s2']
@@ -248,26 +249,17 @@ def test_task_wdt_cpu1(dut: PanicTestDut, config: str, test_func_name: str) -> N
     common_test(dut, config, expected_backtrace=expected_backtrace, expected_coredump=[coredump_pattern])
 
 
-@idf_parametrize(
-    'config,target,markers',
-    [
-        ('coredump_flash_extram_stack_heap_esp32', 'esp32', (pytest.mark.psram,)),
-        ('coredump_flash_extram_stack_heap_esp32s2', 'esp32s2', (pytest.mark.generic,)),
-        ('coredump_flash_extram_stack_heap_esp32s3', 'esp32s3', (pytest.mark.quad_psram,)),
-        ('coredump_flash_extram_stack_bss_esp32', 'esp32', (pytest.mark.psram,)),
-        ('coredump_flash_extram_stack_bss_esp32s2', 'esp32s2', (pytest.mark.generic,)),
-        ('coredump_flash_extram_stack_bss_esp32s3', 'esp32s3', (pytest.mark.quad_psram,)),
-    ],
-    indirect=['config', 'target'],
-)
-def test_panic_extram_stack(dut: PanicTestDut, config: str) -> None:
+def _test_panic_extram_stack_impl(dut: PanicTestDut, config: str) -> None:
     if 'heap' in config:
         dut.run_test_func('test_panic_extram_stack_heap')
     else:
         dut.run_test_func('test_panic_extram_stack_bss')
     dut.expect_none('Allocated stack is not in external RAM')
     dut.expect_none('Guru Meditation')
-    dut.expect_backtrace()
+    if dut.is_xtensa:
+        dut.expect_backtrace()
+    else:
+        dut.expect_stack_dump()
     dut.expect_elf_sha256()
 
     if dut.target == 'esp32':
@@ -278,11 +270,84 @@ def test_panic_extram_stack(dut: PanicTestDut, config: str) -> None:
         coredump_pattern = re.compile(
             '.coredump.tasks.data (0x3[fF][5-9a-fA-F][0-7][0-9a-fA-F]{4}) (0x[a-fA-F0-9]+) RW'
         )
-    else:
+    elif dut.target == 'esp32s3':
         # ESP32-S3 External data memory range [0x3c000000-0x3e000000)
         coredump_pattern = re.compile('.coredump.tasks.data (0x3[c-dC-D][0-9a-fA-F]{6}) (0x[a-fA-F0-9]+) RW')
+    else:
+        # RISC-V targets (esp32c5, esp32c61, etc.) External data memory range [0x42000000-0x44000000)
+        coredump_pattern = re.compile('.coredump.tasks.data (0x4[2-3][0-9a-fA-F]{6}) (0x[a-fA-F0-9]+) RW')
 
     common_test(dut, config, expected_backtrace=None, expected_coredump=[coredump_pattern])
+
+
+def get_psram_marker(target: str) -> pytest.MarkDecorator:
+    if target == 'esp32':
+        return pytest.mark.psram
+    elif target == 'esp32s3':
+        return pytest.mark.quad_psram
+
+    return pytest.mark.generic
+
+
+@idf_parametrize(
+    'config,target,markers',
+    [
+        ('coredump_flash_extram_stack_heap', target, (get_psram_marker(target),))
+        for target in soc_filtered_targets('SOC_SPIRAM_SUPPORTED == 1')
+    ],
+    indirect=['config', 'target'],
+)
+@pytest.mark.temp_skip_ci(targets=['esp32p4'], reason='p4 rev3 migration')
+@pytest.mark.temp_skip_ci(targets=['esp32c5', 'esp32c61', 'esp32p4'], reason='TODO: IDF-15623')
+def test_panic_extram_stack_heap_psram(dut: PanicTestDut, config: str) -> None:
+    _test_panic_extram_stack_impl(dut, config)
+
+
+@idf_parametrize(
+    'config,target,markers',
+    [
+        ('coredump_flash_extram_stack_bss', target, (get_psram_marker(target),))
+        for target in soc_filtered_targets('SOC_SPIRAM_SUPPORTED == 1')
+    ],
+    indirect=['config', 'target'],
+)
+@pytest.mark.temp_skip_ci(targets=['esp32p4'], reason='p4 rev3 migration')
+@pytest.mark.temp_skip_ci(targets=['esp32c5', 'esp32c61', 'esp32p4'], reason='TODO: IDF-15623')
+def test_panic_extram_stack_heap_bss(dut: PanicTestDut, config: str) -> None:
+    _test_panic_extram_stack_impl(dut, config)
+
+
+@idf_parametrize(
+    'config,target,markers',
+    [
+        ('coredump_flash_extram_stack_bss_xip', target, (get_psram_marker(target),))
+        for target in soc_filtered_targets('SOC_SPIRAM_XIP_SUPPORTED == 1')
+    ],
+    indirect=['config', 'target'],
+)
+@pytest.mark.temp_skip_ci(targets=['esp32p4'], reason='p4 rev3 migration')
+@pytest.mark.temp_skip_ci(targets=['esp32c5', 'esp32c61', 'esp32p4'], reason='TODO: IDF-15623')
+def test_panic_extram_stack_heap_bss_xip(dut: PanicTestDut, config: str) -> None:
+    _test_panic_extram_stack_impl(dut, config)
+
+
+@pytest.mark.psram
+@idf_parametrize('config, target', [('coredump_flash_extram_attr_esp32', 'esp32')], indirect=['config', 'target'])
+def test_panic_extram_attr(dut: PanicTestDut, config: str) -> None:
+    dut.run_test_func('test_panic_extram_attr')
+    regex_pattern = rb'assert failed:[\s\w()]*?\s[.\w/]*\.(?:c|cpp|h|hpp):\d.*$'
+    dut.expect(re.compile(regex_pattern, re.MULTILINE))
+    dut.expect_backtrace()
+    dut.expect_elf_sha256()
+    dut.expect_none(['Guru Meditation', 'Re-entered core dump'])
+
+    expect_coredump_flash_write_logs(dut, config)
+    core_elf_file = dut.process_coredump_flash()
+
+    dut.start_gdb_for_coredump(core_elf_file)
+
+    assert dut.gdb_data_eval_expr('g_extram_bss_var') == '123456'
+    assert dut.gdb_data_eval_expr('g_extram_noinit_var') == '789012'
 
 
 @pytest.mark.generic
@@ -709,25 +774,59 @@ CONFIGS_MEMPROT_RTC_FAST_MEM = list(
                 'memprot_esp32c6',
                 'memprot_esp32h2',
                 'memprot_esp32p4',
+                'memprot_spiram_xip_esp32p4',
             ],
-            ['esp32s2', 'esp32c3', 'esp32c5', 'esp32c6', 'esp32h2', 'esp32p4'],
+            ['esp32s2', 'esp32c3', 'esp32c5', 'esp32c6', 'esp32h2', 'esp32p4', 'esp32p4'],
         )
     )
 )
 
+
+CONFIGS_MEMPROT_RTC_FAST_MEM_P4 = list(zip(['memprot_esp32p4', 'memprot_spiram_xip_esp32p4'], ['esp32p4', 'esp32p4']))
 
 CONFIGS_MEMPROT_RTC_SLOW_MEM = list(itertools.chain(itertools.product(['memprot_esp32s2'], ['esp32s2'])))
 
 CONFIGS_MEMPROT_FLASH_IDROM = list(
     itertools.chain(
         zip(
-            ['memprot_esp32c5', 'memprot_esp32c6', 'memprot_esp32c61', 'memprot_esp32h2', 'memprot_esp32p4'],
-            ['esp32c5', 'esp32c6', 'esp32c61', 'esp32h2', 'esp32p4'],
+            [
+                'memprot_esp32c5',
+                'memprot_esp32c6',
+                'memprot_esp32c61',
+                'memprot_esp32h2',
+                'memprot_esp32p4',
+                'memprot_spiram_xip_esp32p4',
+            ],
+            ['esp32c5', 'esp32c6', 'esp32c61', 'esp32h2', 'esp32p4', 'esp32p4'],
         )
     )
 )
 
-CONFIGS_MEMPROT_FLASH_IDROM_L2_NON_CACHE = list(zip(['memprot_esp32p4'], ['esp32p4']))
+CONFIGS_MEMPROT_FLASH_IDROM_L2_NON_CACHE = list(
+    zip(['memprot_esp32p4', 'memprot_spiram_xip_esp32p4'], ['esp32p4', 'esp32p4'])
+)
+
+CONFIGS_MEMPROT_SPIRAM_HEAP = list(
+    zip(
+        [
+            'memprot_esp32c5',
+            'memprot_spiram_xip_esp32c5',
+            'memprot_esp32c61',
+            'memprot_spiram_xip_esp32c61',
+            'memprot_esp32p4',
+            'memprot_spiram_xip_esp32p4',
+        ],
+        ['esp32c5', 'esp32c5', 'esp32c61', 'esp32c61', 'esp32p4', 'esp32p4'],
+    )
+)
+
+CONFIGS_MEMPROT_SPIRAM_HEAP_L2_NON_CACHE = list(
+    zip(['memprot_esp32p4', 'memprot_spiram_xip_esp32p4'], ['esp32p4', 'esp32p4'])
+)
+
+CONFIGS_MEMPROT_SPIRAM_HEAP_END = list(zip(['memprot_esp32p4', 'memprot_spiram_xip_esp32p4'], ['esp32p4', 'esp32p4']))
+
+CONFIGS_MEMPROT_CORE1 = list(zip(['memprot_esp32p4'], ['esp32p4']))
 
 CONFIGS_MEMPROT_SPIRAM_XIP_IROM_ALIGNMENT_HEAP = list(
     itertools.chain(
@@ -1015,8 +1114,8 @@ def test_rtc_fast_reg1_execute_violation(dut: PanicTestDut, test_func_name: str)
 
 
 @pytest.mark.generic
-@pytest.mark.skipif(
-    'config.getvalue("target") in ["esp32c5", "esp32c6", "esp32h2", "esp32p4"]',
+@pytest.mark.temp_skip(
+    targets=['esp32c5', 'esp32c6', 'esp32h2', 'esp32p4'],
     reason='Not a violation condition, no PMS peripheral case',
 )
 @idf_parametrize('config, target', CONFIGS_MEMPROT_RTC_FAST_MEM, indirect=['config', 'target'])
@@ -1062,6 +1161,25 @@ def test_rtc_fast_reg3_execute_violation(dut: PanicTestDut, test_func_name: str)
         dut.expect_reg_dump(0)
         dut.expect_stack_dump()
 
+    dut.expect_cpu_reset()
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_RTC_FAST_MEM_P4, indirect=['config', 'target'])
+def test_rtc_fast_text_write_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    dut.run_test_func(test_func_name)
+    dut.expect_gme('Store access fault')
+    dut.expect_reg_dump(0)
+    dut.expect_cpu_reset()
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_RTC_FAST_MEM_P4, indirect=['config', 'target'])
+def test_rtc_fast_reserved_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    dut.run_test_func(test_func_name)
+    match = dut.expect(r'(No reserved area before \.text|Instruction access fault)')
+    if match.group(1) == b'Instruction access fault':
+        dut.expect_reg_dump(0)
     dut.expect_cpu_reset()
 
 
@@ -1127,6 +1245,13 @@ def test_irom_mask_reg_write_violation(dut: PanicTestDut, test_func_name: str) -
     irom_mask_reg_write_violation(dut, test_func_name)
 
 
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_FLASH_IDROM_L2_NON_CACHE, indirect=['config', 'target'])
+def test_non_cache_irom_mask_reg_write_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    if dut.target == 'esp32p4' and not dut.app.sdkconfig.get('ESP32P4_SELECTS_REV_LESS_V3'):
+        irom_mask_reg_write_violation(dut, test_func_name)
+
+
 def drom_mask_reg_write_violation(dut: PanicTestDut, test_func_name: str) -> None:
     dut.run_test_func(test_func_name)
     dut.expect_gme('Store access fault')
@@ -1171,6 +1296,15 @@ def test_drom_reg_execute_violation(dut: PanicTestDut, test_func_name: str) -> N
 def test_non_cache_drom_reg_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
     if dut.target == 'esp32p4' and not dut.app.sdkconfig.get('ESP32P4_SELECTS_REV_LESS_V3'):
         drom_reg_execute_violation(dut, test_func_name)
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', [('memprot_esp32p4', 'esp32p4')], indirect=['config', 'target'])
+def test_non_cache_irom_reg_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    dut.run_test_func(test_func_name)
+    dut.expect_gme('Instruction access fault')
+    dut.expect_reg_dump(0)
+    dut.expect_cpu_reset()
 
 
 def spiram_xip_irom_alignment_reg_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
@@ -1218,6 +1352,64 @@ def test_spiram_xip_drom_alignment_reg_execute_violation(dut: PanicTestDut, test
 def test_non_cache_spiram_xip_drom_alignment_reg_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
     if dut.target == 'esp32p4' and not dut.app.sdkconfig.get('ESP32P4_SELECTS_REV_LESS_V3'):
         spiram_xip_drom_alignment_reg_execute_violation(dut, test_func_name)
+
+
+@pytest.mark.generic
+@idf_parametrize(
+    'config, target', CONFIGS_MEMPROT_SPIRAM_XIP_DROM_ALIGNMENT_HEAP_L2_NON_CACHE, indirect=['config', 'target']
+)
+def test_non_cache_spiram_xip_heap_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    if dut.target == 'esp32p4' and not dut.app.sdkconfig.get('ESP32P4_SELECTS_REV_LESS_V3'):
+        dram_reg2_execute_violation(dut, test_func_name)
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_SPIRAM_HEAP, indirect=['config', 'target'])
+def test_spiram_heap_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    dram_reg2_execute_violation(dut, test_func_name)
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_SPIRAM_HEAP_END, indirect=['config', 'target'])
+def test_spiram_heap_end_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    dram_reg2_execute_violation(dut, test_func_name)
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_SPIRAM_HEAP_L2_NON_CACHE, indirect=['config', 'target'])
+def test_non_cache_spiram_heap_execute_violation(dut: PanicTestDut, test_func_name: str) -> None:
+    dram_reg2_execute_violation(dut, test_func_name)
+
+
+def memprot_core1_violation(dut: PanicTestDut, test_func_name: str, reason: str) -> None:
+    dut.run_test_func(test_func_name)
+    dut.expect_exact(f"Guru Meditation Error: Core  1 panic'ed ({reason})")
+    dut.expect_reg_dump(1)
+    dut.expect_cpu_reset()
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_CORE1, indirect=['config', 'target'])
+def test_iram_reg3_write_violation_core1(dut: PanicTestDut, test_func_name: str) -> None:
+    memprot_core1_violation(dut, test_func_name, 'Store access fault')
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_CORE1, indirect=['config', 'target'])
+def test_dram_reg2_execute_violation_core1(dut: PanicTestDut, test_func_name: str) -> None:
+    memprot_core1_violation(dut, test_func_name, 'Instruction access fault')
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_CORE1, indirect=['config', 'target'])
+def test_drom_reg_write_violation_core1(dut: PanicTestDut, test_func_name: str) -> None:
+    memprot_core1_violation(dut, test_func_name, 'Store access fault')
+
+
+@pytest.mark.generic
+@idf_parametrize('config, target', CONFIGS_MEMPROT_CORE1, indirect=['config', 'target'])
+def test_rtc_fast_text_write_violation_core1(dut: PanicTestDut, test_func_name: str) -> None:
+    memprot_core1_violation(dut, test_func_name, 'Store access fault')
 
 
 @pytest.mark.generic

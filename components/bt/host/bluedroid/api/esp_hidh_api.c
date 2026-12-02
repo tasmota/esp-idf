@@ -12,6 +12,7 @@
 #include "esp_err.h"
 #include "esp_hidh_api.h"
 #include <string.h>
+#include <stdint.h>
 
 #if (defined BTC_HH_INCLUDED && BTC_HH_INCLUDED == TRUE)
 
@@ -29,7 +30,7 @@ esp_err_t esp_bt_hid_host_register_callback(esp_hh_cb_t callback)
 esp_err_t esp_bt_hid_host_init(void)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
+    btc_msg_t msg = {0};
 
     msg.sig = BTC_SIG_API_CALL;
     msg.pid = BTC_PID_HH;
@@ -42,7 +43,7 @@ esp_err_t esp_bt_hid_host_init(void)
 esp_err_t esp_bt_hid_host_deinit(void)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
+    btc_msg_t msg = {0};
 
     msg.sig = BTC_SIG_API_CALL;
     msg.pid = BTC_PID_HH;
@@ -55,8 +56,8 @@ esp_err_t esp_bt_hid_host_deinit(void)
 esp_err_t esp_bt_hid_host_connect(esp_bd_addr_t bd_addr)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -75,8 +76,8 @@ esp_err_t esp_bt_hid_host_connect(esp_bd_addr_t bd_addr)
 esp_err_t esp_bt_hid_host_disconnect(esp_bd_addr_t bd_addr)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -95,8 +96,8 @@ esp_err_t esp_bt_hid_host_disconnect(esp_bd_addr_t bd_addr)
 esp_err_t esp_bt_hid_host_virtual_cable_unplug(esp_bd_addr_t bd_addr)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -115,12 +116,12 @@ esp_err_t esp_bt_hid_host_virtual_cable_unplug(esp_bd_addr_t bd_addr)
 esp_err_t esp_bt_hid_host_set_info(esp_bd_addr_t bd_addr, esp_hidh_hid_info_t *hid_info)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    if ((bd_addr == NULL) || (hid_info == NULL) || (hid_info->dl_len < 0) || (hid_info->dl_len > BTHH_MAX_DSC_LEN)) {
+    if ((bd_addr == NULL) || (hid_info == NULL) || (hid_info->dl_len <= 0) || (hid_info->dl_len > BTHH_MAX_DSC_LEN)) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     msg.sig = BTC_SIG_API_CALL;
     msg.pid = BTC_PID_HH;
@@ -137,8 +138,8 @@ esp_err_t esp_bt_hid_host_set_info(esp_bd_addr_t bd_addr, esp_hidh_hid_info_t *h
 esp_err_t esp_bt_hid_host_get_protocol(esp_bd_addr_t bd_addr)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -157,8 +158,8 @@ esp_err_t esp_bt_hid_host_get_protocol(esp_bd_addr_t bd_addr)
 esp_err_t esp_bt_hid_host_set_protocol(esp_bd_addr_t bd_addr, esp_hidh_protocol_mode_t protocol_mode)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -178,8 +179,8 @@ esp_err_t esp_bt_hid_host_set_protocol(esp_bd_addr_t bd_addr, esp_hidh_protocol_
 esp_err_t esp_bt_hid_host_get_idle(esp_bd_addr_t bd_addr)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -198,8 +199,8 @@ esp_err_t esp_bt_hid_host_get_idle(esp_bd_addr_t bd_addr)
 esp_err_t esp_bt_hid_host_set_idle(esp_bd_addr_t bd_addr, uint16_t idle_time)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     if (bd_addr == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -220,10 +221,10 @@ esp_err_t esp_bt_hid_host_get_report(esp_bd_addr_t bd_addr, esp_hidh_report_type
                                      int buffer_size)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
-    if (bd_addr == NULL) {
+    if (bd_addr == NULL || buffer_size < 0 || buffer_size > UINT16_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -244,12 +245,12 @@ esp_err_t esp_bt_hid_host_set_report(esp_bd_addr_t bd_addr, esp_hidh_report_type
                                      size_t len)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    if ((bd_addr == NULL) || (report == NULL) || (len == 0)) {
+    if ((bd_addr == NULL) || (report == NULL) || (len == 0) || (len > UINT16_MAX)) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     msg.sig = BTC_SIG_API_CALL;
     msg.pid = BTC_PID_HH;
@@ -268,12 +269,12 @@ esp_err_t esp_bt_hid_host_set_report(esp_bd_addr_t bd_addr, esp_hidh_report_type
 esp_err_t esp_bt_hid_host_send_data(esp_bd_addr_t bd_addr, uint8_t *data, size_t len)
 {
     ESP_BLUEDROID_STATUS_CHECK(ESP_BLUEDROID_STATUS_ENABLED);
-    if ((bd_addr == NULL) || (data == NULL) || (len == 0)) {
+    if ((bd_addr == NULL) || (data == NULL) || (len == 0) || (len > UINT16_MAX)) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    btc_msg_t msg;
-    btc_hidh_args_t arg;
+    btc_msg_t msg = {0};
+    btc_hidh_args_t arg = {0};
 
     msg.sig = BTC_SIG_API_CALL;
     msg.pid = BTC_PID_HH;

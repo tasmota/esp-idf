@@ -464,9 +464,11 @@ esp_err_t esp_lcd_rgb_panel_set_pclk(esp_lcd_panel_handle_t panel, uint32_t freq
 esp_err_t esp_lcd_rgb_panel_restart(esp_lcd_panel_handle_t panel)
 {
     ESP_RETURN_ON_FALSE(panel, ESP_ERR_INVALID_ARG, TAG, "invalid argument");
+#if !RGB_LCD_NEEDS_SEPARATE_RESTART_LINK
+    ESP_RETURN_ON_FALSE(false, ESP_ERR_NOT_SUPPORTED, TAG, "restart is not supported on this target");
+#endif
     esp_rgb_panel_t *rgb_panel = __containerof(panel, esp_rgb_panel_t, base);
     ESP_RETURN_ON_FALSE(rgb_panel->flags.stream_mode, ESP_ERR_INVALID_STATE, TAG, "not in stream mode");
-
     // the underlying restart job will be done in the `LCD_LL_EVENT_VSYNC_END` event handler
     portENTER_CRITICAL(&rgb_panel->spinlock);
     rgb_panel->flags.need_restart = true;
@@ -650,6 +652,13 @@ static esp_err_t rgb_panel_draw_bitmap(esp_lcd_panel_t *panel, int x_start, int 
         x_end = MIN(x_end, h_res);
         y_start = MAX(y_start, 0);
         y_end = MIN(y_end, v_res);
+    }
+    if (x_start >= x_end || y_start >= y_end) {
+        // no valid region to draw, skip
+        if (cb) {
+            cb(&rgb_panel->base, NULL, rgb_panel->user_ctx);
+        }
+        return ESP_OK;
     }
 
     // check if we want to copy the draw buffer to the internal frame buffer
@@ -1139,7 +1148,8 @@ static esp_err_t lcd_rgb_panel_init_trans_link(esp_rgb_panel_t *rgb_panel)
     return ESP_OK;
 }
 
-// reset the GDMA channel every VBlank to stop permanent desyncs from happening.
+#if RGB_LCD_NEEDS_SEPARATE_RESTART_LINK
+// Reset the GDMA channel every VBlank to stop permanent desyncs from happening.
 // Note that this fix can lead to single-frame desyncs itself, as in: if this interrupt
 // is late enough, the display will shift as the LCD controller already read out the
 // first data bytes, and resetting DMA will re-send those. However, the single-frame
@@ -1150,10 +1160,10 @@ static IRAM_ATTR void lcd_rgb_panel_try_restart_transmission(esp_rgb_panel_t *pa
 {
     int bb_size_px = panel->bb_size / (panel->fb_bits_per_pixel / 8);
     bool do_restart = false;
+    portENTER_CRITICAL_ISR(&panel->spinlock);
 #if CONFIG_LCD_RGB_RESTART_IN_VSYNC
     do_restart = true;
 #else
-    portENTER_CRITICAL_ISR(&panel->spinlock);
     if (panel->flags.need_restart) {
         panel->flags.need_restart = false;
         do_restart = true;
@@ -1161,9 +1171,10 @@ static IRAM_ATTR void lcd_rgb_panel_try_restart_transmission(esp_rgb_panel_t *pa
     if (panel->bb_eof_count < panel->expect_eof_count) {
         do_restart = true;
     }
+#endif // CONFIG_LCD_RGB_RESTART_IN_VSYNC
+    // DMA restart always relaunches from bounce buffer 0. Keep the software index in sync
     panel->bb_eof_count = 0;
     portEXIT_CRITICAL_ISR(&panel->spinlock);
-#endif // CONFIG_LCD_RGB_RESTART_IN_VSYNC
 
     if (!do_restart) {
         return;
@@ -1201,6 +1212,7 @@ static IRAM_ATTR void lcd_rgb_panel_try_restart_transmission(esp_rgb_panel_t *pa
     }
 
 }
+#endif // RGB_LCD_NEEDS_SEPARATE_RESTART_LINK
 
 static void lcd_rgb_panel_start_transmission(esp_rgb_panel_t *rgb_panel)
 {
@@ -1213,6 +1225,7 @@ static void lcd_rgb_panel_start_transmission(esp_rgb_panel_t *rgb_panel)
     // pre-fill bounce buffers if needed
     if (rgb_panel->bb_size) {
         rgb_panel->bounce_pos_px = 0;
+        rgb_panel->bb_eof_count = 0;
         lcd_rgb_panel_fill_bounce_buffer(rgb_panel, rgb_panel->bounce_buffer[0]);
         lcd_rgb_panel_fill_bounce_buffer(rgb_panel, rgb_panel->bounce_buffer[1]);
     }
@@ -1271,10 +1284,12 @@ IRAM_ATTR static void rgb_lcd_default_isr_handler(void *args)
         // check whether to update the PCLK frequency, it should be safe to update the PCLK frequency in the VSYNC interrupt
         lcd_rgb_panel_try_update_pclk(rgb_panel);
 
+#if RGB_LCD_NEEDS_SEPARATE_RESTART_LINK
         if (rgb_panel->flags.stream_mode) {
             // check whether to restart the transmission
             lcd_rgb_panel_try_restart_transmission(rgb_panel);
         }
+#endif
 
     }
     // yield if needed

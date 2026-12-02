@@ -24,6 +24,7 @@ _BASE_CONFIG = {
         'DROM-R1': 'Load access fault',
         'DROM-W1': 'Store access fault',
         'MMU-spillover': 'Illegal instruction',
+        'Corrupted SP': 'Environment call from U-mode',
     },
     'apm_violation': {
         'eFuse': 'APM - Space exception',
@@ -33,7 +34,9 @@ _BASE_CONFIG = {
         'HMAC': 'APM - Space exception',
         'DS': 'APM - Space exception',
         'SHA PCR': 'APM - Space exception',
+        'RSA PCR': 'APM - Space exception',
         'ECC PCR': 'APM - Space exception',
+        'ECDSA PCR': 'APM - Space exception',
     },
 }
 
@@ -57,7 +60,10 @@ _TARGET_OVERRIDES: Dict[str, Dict[str, Any]] = {
             'HMAC': 'APM - Authority exception',
             'DS': 'APM - Authority exception',
             'SHA PCR': 'APM - Authority exception',
+            'RSA PCR': 'APM - Authority exception',
             'ECC PCR': 'APM - Authority exception',
+            # NOTE: ESP32-C6 has no ECDSA peripheral
+            '_remove': ['ECDSA PCR'],
         },
     },
     'esp32h2': {
@@ -75,7 +81,9 @@ _TARGET_OVERRIDES: Dict[str, Dict[str, Any]] = {
             'HMAC': 'APM - Authority exception',
             'DS': 'APM - Authority exception',
             'SHA PCR': 'APM - Authority exception',
+            'RSA PCR': 'APM - Authority exception',
             'ECC PCR': 'APM - Authority exception',
+            'ECDSA PCR': 'APM - Authority exception',
         },
     },
     'esp32c5': {
@@ -83,6 +91,11 @@ _TARGET_OVERRIDES: Dict[str, Dict[str, Any]] = {
             # NOTE: For ESP32-C5, access to the region before the SRAM does
             # not generate exceptions due to TEE PMA configuration
             '_remove': ['IRAM-W1'],
+        },
+        # NOTE: Only ESP32-C5 has the Key Manager and the HUK peripherals
+        'apm_violation': {
+            'HUK': 'Store access fault',
+            'KM PCR': 'APM - Space exception',
         },
     },
 }

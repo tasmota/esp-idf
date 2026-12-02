@@ -1,3 +1,15 @@
+config BT_BTC_TASK_STACK_SIZE
+    int "Bluetooth event (callback to application) task stack size"
+    depends on BT_BLUEDROID_ENABLED || BT_NIMBLE_BLUFI_ENABLE || (BT_NIMBLE_ENABLED && BLE_MESH)
+    default 3072 if BT_BLUEDROID_ENABLED
+    default 4096 if BT_NIMBLE_ENABLED
+    help
+        Stack size of BTC_TASK, which delivers Bluetooth events and profile
+        callbacks to the application.
+
+        With Bluedroid this task is always created. With NimBLE it is created
+        when BluFi or ESP BLE Mesh is enabled.
+
 config BT_ALARM_MAX_NUM
     int "Maximum number of Bluetooth alarms"
     default 50
@@ -20,6 +32,35 @@ config BT_BLE_HOST_ALLOW_SUB_SPEC_MIN_CONN_INT
         follows the active Controller integration when that Controller supports
         this mode; use the Controller's own configuration instead of toggling
         this host symbol manually.
+
+menu "OSAL (OS abstraction layer)"
+    depends on BT_ENABLED
+
+    config BT_OSAL_ENABLED
+        bool "Enable the Bluetooth OS abstraction layer"
+        default n
+        help
+            Build the Bluetooth OS abstraction layer (bt_osal): a host-agnostic
+            wrapper over the OS primitives the Bluetooth stack and the BLE
+            profiles rely on — event queues, mutexes, semaphores, callouts
+            (one-shot timers), time conversion and critical sections.
+
+            Disable to leave the OSAL sources out of the build when nothing
+            uses them. A component that relies on the OSAL should
+            "select BT_OSAL_ENABLED" in its own Kconfig.
+
+    config BT_OSAL_USE_ESP_TIMER
+        bool "Use esp_timer to implement the OSAL callout"
+        depends on BT_OSAL_ENABLED
+        default y
+        help
+            Use esp_timer instead of the FreeRTOS software timer to implement the OSAL
+            callout. esp_timer offers higher precision and runs its callbacks in a
+            dedicated high-priority task rather than the shared FreeRTOS timer task.
+
+            Disable to fall back to the FreeRTOS software timer.
+
+endmenu
 
 choice BT_SMP_CRYPTO_STACK
     prompt "SMP cryptographic stack"
@@ -170,7 +211,6 @@ menu "BT Logs"
     menuconfig BT_LOG_CRITICAL_ONLY
         bool "Enable bandwidth-optimized log mode (critical logs only)"
         default n
-        depends on !BT_STACK_NO_LOG
         select BLE_LOG_ENABLED
         help
             Enable bandwidth-optimized logging for the BLE Log Async Output

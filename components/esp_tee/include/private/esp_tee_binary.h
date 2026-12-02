@@ -48,6 +48,22 @@ extern "C" {
 #error "CONFIG_SECURE_TEE_INTR_STACK_SIZE must be 16-byte (0x10) aligned"
 #endif
 
+#if ((CONFIG_SECURE_TEE_IROM_SIZE) % SOC_MMU_PAGE_SIZE)
+#error "CONFIG_SECURE_TEE_IROM_SIZE must be a multiple of SOC_MMU_PAGE_SIZE"
+#endif
+
+#if ((CONFIG_SECURE_TEE_DROM_SIZE) % SOC_MMU_PAGE_SIZE)
+#error "CONFIG_SECURE_TEE_DROM_SIZE must be a multiple of SOC_MMU_PAGE_SIZE"
+#endif
+
+/* With HAL assertions disabled (level 0), a failed HAL_ASSERT() expands to
+ * __builtin_unreachable(): the compiler then optimizes assuming the asserted
+ * preconditions always hold, turning any unvalidated HAL input into undefined
+ * behavior. The TEE must never be built this way. */
+#if CONFIG_SECURE_ENABLE_TEE && (CONFIG_HAL_DEFAULT_ASSERTION_LEVEL < 1)
+#error "ESP-TEE requires HAL assertions (CONFIG_HAL_DEFAULT_ASSERTION_LEVEL >= 1)"
+#endif
+
 /* TEE Secure Storage partition label and NVS namespace */
 #define ESP_TEE_SEC_STG_PART_LABEL    "secure_storage"
 #define ESP_TEE_SEC_STG_NVS_NAMESPACE "tee_sec_stg_ns"
@@ -112,9 +128,14 @@ void esp_tee_configure_apm_protection(void);
  * @brief Reset the crypto peripherals to a clean state.
  *
  * Mirrors esp_system_reset_modules_on_exit() in the non-TEE path.
- * Intended to be called from the TEE panic handler before a software reset.
+ * Called from esp_tee_system_reset() before the reset is triggered.
  */
 void esp_tee_soc_reset_crypto_peripherals(void);
+
+/**
+ * @brief Reset the SoC, RTC domain included, and do not return.
+ */
+void esp_tee_system_reset(void) __attribute__((noreturn));
 
 /**
  * @brief Switch to the REE app after TEE initialization is complete

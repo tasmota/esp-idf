@@ -23,8 +23,13 @@
     .equ RTNVAL, 0xc0de
     .equ ECALL_U_MODE, 0x8
     .equ ECALL_M_MODE, 0xb
-    .equ CSR_UINTTHRESH, 0x047
-    .equ CSR_MINTTHRESH, 0x347
+    .equ UINTTHRESH_CSR, 0x047
+    .equ MINTTHRESH_CSR, 0x347
+    .equ UINTSTATUS_CSR, 0xCB1
+    .equ UINTSTATUS_UIL_V, 0xFF
+    .equ UCAUSE_UPIL_S, 16
+    .equ UCAUSE_UPIL_V, 0xFF
+    .equ MCAUSE_EXCCODE_SHIFT, 20
 
     .global esp_tee_global_interrupt_handler
     .global esp_tee_service_dispatcher
@@ -55,34 +60,37 @@ _ns_sp_min:
 _ns_sp_max:
     .word 0
 
+    .global _ns_int_rtn
+_ns_int_rtn:
+    .word 0
+
+    .global _s_svc_lock
+_s_svc_lock:
+    .word 0
+
     .section .exception_vectors.text, "ax"
 
     /* Exception handler. */
     .global _tee_panic_handler
     .type _tee_panic_handler, @function
 _tee_panic_handler:
-    /* Backup t0, t1 on the stack before using it */
-    addi    sp, sp, -16
-    sw      t0, 0(sp)
-    sw      t1, 4(sp)
+    /* Backup t0 before using it */
+    csrw    mscratch, t0
 
-    /* Read mcause */
+    /* Check whether the exception is an M-mode/U-mode ecall */
     csrr    t0, mcause
-    li      t1, VECTORS_MCAUSE_REASON_MASK
-    and     t0, t0, t1
+    slli    t0, t0, MCAUSE_EXCCODE_SHIFT
+    srli    t0, t0, MCAUSE_EXCCODE_SHIFT
+    addi    t0, t0, -ECALL_M_MODE
+    beqz    t0, _machine_ecall              /* M-mode ecall */
+    addi    t0, t0, (ECALL_M_MODE - ECALL_U_MODE)
+    beqz    t0, _user_ecall                 /* U-mode ecall */
 
-    /* Check whether the exception is an M-mode ecall */
-    li      t1, ECALL_M_MODE
-    beq     t0, t1, _machine_ecall
+    /* Validate a U-mode-origin sp before the handler stores/dumps through it */
+    VALIDATE_REE_SP RV_STK_FRMSZ, t0
 
-    /* Check whether the exception is an U-mode ecall */
-    li      t1, ECALL_U_MODE
-    beq     t0, t1, _user_ecall
-
-    /* Restore t0, t1 from the stack */
-    lw      t0, 0(sp)
-    lw      t1, 4(sp)
-    addi    sp, sp, 16
+    /* Restore t0 */
+    csrr    t0, mscratch
 
 _actual_panic:
     /* Not an ecall, proceed to the panic handler */
@@ -146,6 +154,12 @@ _return_from_exception:
     restore_general_regs RV_STK_FRMSZ
     mret
 
+    /* Fault if the sp given by the REE is found to be out-of-bounds */
+_tee_sp_reject:
+    csrr    t0, mscratch
+    la      sp, _tee_stack
+    j       _actual_panic
+
     .size  _tee_panic_handler, .-_tee_panic_handler
 
     /* ECALL handler. */
@@ -170,14 +184,17 @@ _1:
     lui     t0, ESP_TEE_M2U_SWITCH_MAGIC
     beq     a1, t0, _skip_ctx_restore
 
+    /* The secure service has returned - the REE may issue the next one */
+    SVC_LOCK_RELEASE t0
+
     /* Check if we need to restore the MINTTHRESH register */
     la      t0, _s_intr_thresh
     lw      t1, 0(t0)
     beqz    t1, _skip_thresh_restore     # if saved threshold == 0, skip
 
-    /* Restore CSR_MINTTHRESH */
+    /* Restore MINTTHRESH_CSR */
     sw      zero, 0(t0)
-    csrw    CSR_MINTTHRESH, t1
+    csrw    MINTTHRESH_CSR, t1
 
 _skip_thresh_restore:
     /* Switching back to the saved REE stack */
@@ -204,29 +221,42 @@ _skip_ctx_restore:
     /* U-mode ecall handler */
 _user_ecall:
     /* Check whether we are returning after servicing an U-mode interrupt */
-    lui     t0, RTNVAL
-    csrrw   t1, mscratch, zero
-    beq     t0, t1, _rtn_from_ns_int
+    li      t0, NS_INT_RTN_MAGIC
+    bne     a0, t0, _svc_call_enter
+    la      t0, _ns_int_rtn
+    lw      t0, 0(t0)
+    bnez    t0, _rtn_from_ns_int
 
-    /* Restore t0, t1 from the stack */
-    lw      t0, 0(sp)
-    lw      t1, 4(sp)
-    addi    sp, sp, 16
+_svc_call_enter:
+    /* Reject an sp whose frame would be out-of-bounds */
+    VALIDATE_REE_SP CONTEXT_SIZE, t0, 0
+
+    /* Restore t0 */
+    csrr    t0, mscratch
 
     /* This point is reached when a secure service call is issued from the REE */
     /* Save register context and mepc */
     save_general_regs
     save_mepc
 
+    /* Claim the TEE before touching any of its state */
+    SVC_LOCK_ACQUIRE t0, _svc_call_reject
+
     # Check if REE is in a critical section
-    csrr    t0, CSR_UINTTHRESH      # t0 = current UINTTHRESH
+    csrr    t0, UINTTHRESH_CSR      # t0 = current UINTTHRESH
+    /* NOTE: REE level = max(UINTTHRESH, UIL): an REE ISR taken in U-mode runs at UIL with UINTTHRESH 0 */
+    csrr    t1, UINTSTATUS_CSR
+    andi    t1, t1, UINTSTATUS_UIL_V
+    bgeu    t0, t1, 1f
+    mv      t0, t1
+1:
     beqz    t0, _process_ecall      # if threshold == 0 -> continue
 
     # Save current MINTTHRESH and mirror UINTTHRESH into MINTTHRESH
-    csrr    t1, CSR_MINTTHRESH      # t1 = current MINTTHRESH
+    csrr    t1, MINTTHRESH_CSR      # t1 = current MINTTHRESH
     la      t2, _s_intr_thresh
     sw      t1, 0(t2)               # save old MINTTHRESH
-    csrw    CSR_MINTTHRESH, t0      # set MINTTHRESH = UINTTHRESH
+    csrw    MINTTHRESH_CSR, t0      # set MINTTHRESH = UINTTHRESH
 
 _process_ecall:
     /* Save the U-mode (i.e. REE) stack pointer */
@@ -259,6 +289,10 @@ _2:
     /* This point is reached after servicing a U-mode interrupt occurred
      * while executing a secure service */
 _rtn_from_ns_int:
+    /* Consume the U-mode-interrupt-return sentinel (checked in _user_ecall). */
+    la      t0, _ns_int_rtn
+    sw      zero, 0(t0)
+
     /* Disable the U-mode interrupt delegation */
     li      t0, INTMTX_SIG_IDX_ASSERT_IN_SEC_REG
     li      t1, TEE_PASS_INUM + CLIC_EXT_INTR_NUM_OFFSET
@@ -281,6 +315,16 @@ _3:
     restore_mepc
     restore_general_regs
 
+    mret
+
+    /* Discard a service call that arrived while another one was active */
+_svc_call_reject:
+    addi    sp, sp, CONTEXT_SIZE    /* t0 is the only register clobbered past the context save */
+    csrr    t0, mepc
+    addi    t0, t0, 4               /* resume the REE after its ecall */
+    csrw    mepc, t0
+    csrr    t0, mscratch
+    li      a0, -1
     mret
 
     .size  _ecall_handler, .-_ecall_handler
@@ -340,9 +384,15 @@ _found_intr:
 
     /* Update ucause */
     csrr    t0, ucause
-    li      t1, VECTORS_MCAUSE_REASON_MASK
-    not     t1, t1
+    /* Clear the cause and UPIL fields */
+    li      t1, ~(VECTORS_MCAUSE_REASON_MASK | (UCAUSE_UPIL_V << UCAUSE_UPIL_S))
     and     t0, t0, t1
+    /* Set UPIL to the current REE interrupt level (uil), restored by uret on ISR exit */
+    csrr    t1, UINTSTATUS_CSR
+    andi    t1, t1, UINTSTATUS_UIL_V
+    slli    t1, t1, UCAUSE_UPIL_S
+    or      t0, t0, t1
+    /* Set the interrupt ID as the cause, along with the interrupt bit */
     or      t0, t0, t6
     li      t1, VECTORS_MCAUSE_INTBIT_MASK
     or      t0, t0, t1
@@ -355,7 +405,7 @@ _found_intr:
     lw      t2, 0(t1)
     fence
     srli    t2, t2, CLIC_INT_CTL_S
-    csrw    CSR_UINTTHRESH, t2
+    csrw    UINTTHRESH_CSR, t2
 
     /* Enable the U-mode interrupt delegation */
     li      t0, INTMTX_SIG_IDX_ASSERT_IN_SEC_REG
@@ -392,8 +442,9 @@ _4:
     lw     sp, 0(t1)
 
     /* Set a flag to identify the next U2M switch would be after handling a U-mode interrupt */
-    lui     t0, RTNVAL
-    csrw    mscratch, t0
+    la      t0, _ns_int_rtn
+    li      t1, RTNVAL
+    sw      t1, 0(t0)
 
     /* Place magic bytes in all the general registers */
     store_magic_general_regs
@@ -408,6 +459,11 @@ _4:
     .global _tee_s_intr_handler
     .type _tee_s_intr_handler, @function
 _tee_s_intr_handler:
+    /* Check sp if trapped from U-mode */
+    csrw    mscratch, t0
+    VALIDATE_REE_SP RV_STK_FRMSZ, t0
+    csrr    t0, mscratch                                 /* restore the preempted t0 */
+
     /* Start by saving the general purpose registers and the PC value before
      * the interrupt happened. */
     save_general_regs RV_STK_FRMSZ

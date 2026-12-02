@@ -484,12 +484,12 @@ void smp_generate_ltk(tSMP_CB *p_cb, tSMP_INT_DATA *p_data)
 
     BOOLEAN div_status;
     SMP_TRACE_DEBUG ("%s\n", __FUNCTION__);
-#if (CLASSIC_BT_INCLUDED == TRUE)
+#if (SMP_CTKD_INCLUDED == TRUE)
     if (smp_get_br_state() == SMP_BR_STATE_BOND_PENDING) {
         smp_br_process_link_key(p_cb, NULL);
         return;
     }
-#endif  ///CLASSIC_BT_INCLUDED == TRUE
+#endif  ///SMP_CTKD_INCLUDED == TRUE
     if (p_cb->le_secure_connections_mode_is_used) {
         smp_process_secure_connection_long_term_key();
         return;
@@ -1793,7 +1793,7 @@ UINT32 smp_calculate_g2(UINT8 *u, UINT8 *v, UINT8 *x, UINT8 *y)
     smp_debug_print_nbyte_little_endian (p_prnt, (const UINT8 *)"cmac mod 2**32 mod 10**6", 4);
 #endif
 
-    SMP_TRACE_ERROR("Value for numeric comparison = %d", vres);
+    SMP_TRACE_WARNING("Value for numeric comparison = %d", vres);
     return vres;
 }
 

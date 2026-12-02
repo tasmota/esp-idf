@@ -229,11 +229,6 @@
           },
           "name": "esp-15.3.0_20261030",
           "status": "recommended",
-          "win-arm64": {
-            "sha256": "8f89c27fb6dd8f614d645a9f5ff1a0e8c65729bd3c1260092954644937f06994",
-            "size": 155449025,
-            "url": "https://github.com/espressif/crosstool-NG/releases/download/esp-14.4.0_20261030/xtensa-esp-elf-14.4.0_20261030-aarch64-w64-mingw32.zip"
-          },
           "win32": {
             "sha256": "5d7133a0396b3ce848411423c42423baad3143becb8e53f677761cf37ba795b6",
             "size": 204675498,
@@ -457,11 +452,6 @@
           },
           "name": "esp-15.3.0_20261030",
           "status": "recommended",
-          "win-arm64": {
-            "sha256": "92f85c9d0231755b35283dd4df7168d27b50481b5f7fbf7b3580b17a315a53a6",
-            "size": 198831605,
-            "url": "https://github.com/espressif/crosstool-NG/releases/download/esp-14.4.0_20261030/riscv32-esp-elf-14.4.0_20261030-aarch64-w64-mingw32.zip"
-          },
           "win32": {
             "sha256": "625a783dc0654b0e24f008c1ff59d44a671e3b49500e85c1702d2dc35d096e96",
             "size": 296449903,
@@ -714,51 +704,46 @@
       "versions": [
         {
           "linux-amd64": {
-            "sha256": "89dcf8efc32296fa5c1f1cfb0268b82a2f14ce9b9cdcf76e817c51365aee6e5a",
-            "size": 2677335,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-linux-amd64-0.12.0-esp32-20260831.tar.gz"
+            "sha256": "0c875beb0e8d89cee4335968e8a27c7d151f05b91f636263c81ab01e098d390d",
+            "size": 2630575,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-linux-amd64-0.12.0-esp32-20260424.tar.gz"
           },
           "linux-arm64": {
-            "sha256": "59236b2160dfcef1db3dbb0b7718e0ed9e127630dd65c5ccb6f13ef56c1e84ba",
-            "size": 2608313,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-linux-arm64-0.12.0-esp32-20260831.tar.gz"
+            "sha256": "f1b87d408adf6f2eb08a2b067ff7de38310829cc952c0f5d1d09920b0200a6e4",
+            "size": 2554716,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-linux-arm64-0.12.0-esp32-20260424.tar.gz"
           },
           "linux-armel": {
-            "sha256": "3d1f6f9738ed9ad7851cc474d60e81c1c77f0e04dfe1142c1bee72561b07b9e6",
-            "size": 2774449,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-linux-armel-0.12.0-esp32-20260831.tar.gz"
+            "sha256": "6d8d3aa1a4d77610e03cbba48e359c14e7e96f5b3e9d4dfc0b7d1a2846421ca4",
+            "size": 2718565,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-linux-armel-0.12.0-esp32-20260424.tar.gz"
           },
           "linux-armhf": {
-            "sha256": "d7aec93eef19025549637c451b80959915bdcbf22793242eb615121e726f6a3d",
-            "size": 2604460,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-linux-armhf-0.12.0-esp32-20260831.tar.gz"
+            "sha256": "e7ad3fdd0c17679480c8f2a1a834db6c06db1f10fa500143fb701f0b833e5f7f",
+            "size": 2542154,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-linux-armhf-0.12.0-esp32-20260424.tar.gz"
           },
           "macos": {
-            "sha256": "0db9db27da168e1c280f223767251d54cd5ccbf794460a2bf4284d15517a61dc",
-            "size": 2836639,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-macos-0.12.0-esp32-20260831.tar.gz"
+            "sha256": "f3e3008e6a85e4dfea0177b9ea3fd769447e19a0f132e7754e4a7db164727f8e",
+            "size": 2790443,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-macos-0.12.0-esp32-20260424.tar.gz"
           },
           "macos-arm64": {
-            "sha256": "75dc62bf15d5a20a92b1c809048896c9af0ca5024fd89d4219b3b5b92f3a9f88",
-            "size": 2638802,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-macos-arm64-0.12.0-esp32-20260831.tar.gz"
+            "sha256": "c7bffa205ca92a69ae7bc74e6e428824084e404355cbb9df2238fe30f5f435bb",
+            "size": 2613579,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-macos-arm64-0.12.0-esp32-20260424.tar.gz"
           },
-          "name": "v0.12.0-esp32-20260831",
+          "name": "v0.12.0-esp32-20260424",
           "status": "recommended",
-          "win-arm64": {
-            "sha256": "29c8e4b675f2c082f5b9365796c45ae5ef45083e199afd4974d05a84dd474717",
-            "size": 3050423,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-win-arm64-0.12.0-esp32-20260831.zip"
-          },
           "win32": {
-            "sha256": "b3a7cce1f16d63c5023f97c3408bda1c10371bcb76e88e3ddb1111918cdc77a2",
-            "size": 3291881,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-win32-0.12.0-esp32-20260831.zip"
+            "sha256": "51682616fb443819ba5b3d982d991917576ea24ab4b8b0c4ac7b6427c57d4d67",
+            "size": 3203101,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-win32-0.12.0-esp32-20260424.zip"
           },
           "win64": {
-            "sha256": "d508bbe1d166e38415d57b495dd0409f46883251087433cfb3eabf513be93ff7",
-            "size": 3291878,
-            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-win64-0.12.0-esp32-20260831.zip"
+            "sha256": "d0005eea5b916df047afca7b777792050f8c6a6a502407180c8d839e9a841f75",
+            "size": 3203098,
+            "url": "https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260424/openocd-esp32-win64-0.12.0-esp32-20260424.zip"
           }
         }
       ]
@@ -990,11 +975,11 @@
       "versions": [
         {
           "any": {
-            "sha256": "caa463d3cbef2430a5a35847c1d9f2f152403b17a802050927ff60c8da54fe46",
-            "size": 4902355,
-            "url": "https://github.com/espressif/esp-rom-elfs/releases/download/20260528/esp-rom-elfs-20260528.tar.gz"
+            "sha256": "921f000164a421c7628fbfee55b173384aafaa51883adc65cd27bf9b0af9e9a9",
+            "size": 3540038,
+            "url": "https://github.com/espressif/esp-rom-elfs/releases/download/20241011/esp-rom-elfs-20241011.tar.gz"
           },
-          "name": "20260528",
+          "name": "20241011",
           "status": "recommended"
         }
       ]

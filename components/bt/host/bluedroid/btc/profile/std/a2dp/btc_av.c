@@ -3054,11 +3054,14 @@ bt_status_t btc_av_execute_service(BOOLEAN b_enable, UINT8 tsep)
          * auto-suspend av streaming on AG events(SCO or Call). The suspend shall
          * be initiated by the app/audioflinger layers */
         if (g_av_with_rc) {
+            tBTA_AV_FEAT av_feat = BTA_AV_FEAT_NO_SCO_SSPD |
+                                   BTA_AV_FEAT_RCTG | BTA_AV_FEAT_METADATA | BTA_AV_FEAT_VENDOR |
+                                   BTA_AV_FEAT_RCCT | BTA_AV_FEAT_ADV_CTRL | BTA_AV_FEAT_DELAY_RPT;
+            if (btc_avrc_tg_app_settings_enabled()) {
+                av_feat |= BTA_AV_FEAT_APP_SETTING;
+            }
             BTC_TRACE_WARNING("A2DP Enable with AVRC")
-            BTA_AvEnable(BTA_SEC_AUTHENTICATE, BTA_AV_FEAT_NO_SCO_SSPD |
-                        BTA_AV_FEAT_RCTG | BTA_AV_FEAT_METADATA | BTA_AV_FEAT_VENDOR |
-                        BTA_AV_FEAT_RCCT | BTA_AV_FEAT_ADV_CTRL | BTA_AV_FEAT_DELAY_RPT,
-                        bte_av_callback);
+            BTA_AvEnable(BTA_SEC_AUTHENTICATE, av_feat, bte_av_callback);
         } else {
             BTC_TRACE_WARNING("A2DP Enable without AVRC")
             BTA_AvEnable(BTA_SEC_AUTHENTICATE, BTA_AV_FEAT_NO_SCO_SSPD | BTA_AV_FEAT_DELAY_RPT, bte_av_callback);
@@ -3683,8 +3686,11 @@ static btc_av_cb_t *btc_av_route_cb_event(uint8_t act, tBTA_AV *p_data)
     case BTA_AV_VENDOR_RSP_EVT:
     case BTA_AV_META_MSG_EVT:
     case BTA_AV_RC_FEAT_EVT:
-        /* AVRCP messages only carry the AVRCP handle, ask the AVRCP layer which
-         * peer it belongs to so the matching A2DP state machine sees it */
+    case BTA_AV_CA_STATUS_EVT:
+    case BTA_AV_CA_DATA_EVT:
+        /* AVRCP / Cover Art messages only carry the AVRCP handle, ask the
+         * AVRCP layer which peer it belongs to so the matching A2DP state
+         * machine sees it. rc_handle is the first field of these structs. */
         if (btc_rc_get_peer_by_handle(p_data->remote_cmd.rc_handle, bd_addr.address)) {
             p_cb = btc_av_find_cb_by_addr(&bd_addr);
         }

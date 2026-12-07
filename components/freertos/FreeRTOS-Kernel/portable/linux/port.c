@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -14,10 +15,10 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "utils/wait_for_event.h"
-#include "esp_private/freertos_linux_coop_syscalls.h"
 #include "utils/linux_port_utils.h"
 
-#define FREERTOS_SIM_TICK_PERIOD_US (1000000 / CONFIG_FREERTOS_HZ)
+#define FREERTOS_SIM_TICK_PERIOD_NS \
+    ((1000000000ULL + (unsigned)CONFIG_FREERTOS_HZ - 1) / (unsigned)CONFIG_FREERTOS_HZ)
 
 typedef struct thread {
     const char *name;
@@ -275,8 +276,13 @@ static void *linux_port_scheduler_runner(void *arg)
     (void)arg;
 
     while (1) {
-        /* sleep for a period of 1 tick */
-        usleep(FREERTOS_SIM_TICK_PERIOD_US);
+        /* sleep for a period of 1 tick, resuming after any signal so a tick is never short */
+        struct timespec tick = {
+            .tv_sec = FREERTOS_SIM_TICK_PERIOD_NS / 1000000000L,
+            .tv_nsec = FREERTOS_SIM_TICK_PERIOD_NS % 1000000000L,
+        };
+        while (nanosleep(&tick, &tick) == -1 && errno == EINTR) {
+        }
 
         /* get the task that is currently scheduled */
         TaskHandle_t current_task_hdl = xTaskGetCurrentTaskHandle();
@@ -338,10 +344,6 @@ BaseType_t xPortStartScheduler(void)
 
     /* enable interrupt that were disabled in vTaskStartScheduler */
     vPortEnableInterrupts();
-
-    /* init the cooperative syscall layer (sets stdio non-blocking).
-     * Provided by VFS component; weak no-op when VFS is not linked. */
-    freertos_linux_coop_syscalls_init();
 
     /* Start scheduler thread */
     int ret = pthread_create(&s_scheduler_thread, NULL, linux_port_scheduler_runner, NULL);

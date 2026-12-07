@@ -262,7 +262,9 @@ function(__build_init idf_path)
     idf_build_set_property(__CHECK_PYTHON 1)
     idf_build_set_property(IDF_COMPONENT_MANAGER 0)
 
-    __build_set_default_build_specifications()
+    # Add the default options first, so that the options that EXTRA_CFLAGS and the project add later follow them
+    # on the command line and take precedence.
+    __set_default_compiler_options()
 
     # Add internal components to the build
     idf_build_get_property(idf_path IDF_PATH)

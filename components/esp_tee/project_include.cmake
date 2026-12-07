@@ -91,14 +91,16 @@ __esp_tee_sdkconfig_set(content "CONFIG_COMPILER_ENABLE_RISCV_ZCMP" n)
 file(WRITE "${esp_tee_sdkconfig}" "${content}")
 
 set(secure_service_headers_dir "${CMAKE_CURRENT_BINARY_DIR}/secure_service_headers")
-make_directory(${secure_service_headers_dir})
+file(MAKE_DIRECTORY "${secure_service_headers_dir}")
 idf_build_set_property(SECURE_SERVICE_HEADERS_DIR "${secure_service_headers_dir}")
 include_directories("${secure_service_headers_dir}")
 
 externalproject_add(esp_tee
     SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/subproject"
     BINARY_DIR "${TEE_BUILD_DIR}"
-    CMAKE_ARGS  -DSDKCONFIG=${esp_tee_sdkconfig} -DIDF_PATH=${idf_path} -DIDF_TARGET=${idf_target}
+    # <INSTALL_DIR> is the prefix ExternalProject reserves. The install step is empty.
+    CMAKE_ARGS  -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+                -DSDKCONFIG=${esp_tee_sdkconfig} -DIDF_PATH=${idf_path} -DIDF_TARGET=${idf_target}
                 -DCUSTOM_SECURE_SERVICE_COMPONENT=${custom_secure_service_component}
                 -DCUSTOM_SECURE_SERVICE_COMPONENT_DIR=${custom_secure_service_dir}
                 -DSECURE_SERVICE_HEADERS_DIR=${secure_service_headers_dir}

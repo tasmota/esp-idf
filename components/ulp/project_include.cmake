@@ -98,12 +98,19 @@ function(__setup_ulp_project app_name project_path prefix prefix_append_bin_name
 
         set(ulp_project_args)
         if(IDF_BUILD_V2)
+            # CMake 4.4 deprecated --no-warn-unused-cli and older versions ignore
+            # -Wno-unused-cli. The ULP child runs the same CMake as this project.
+            if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.4)
+                set(no_warn_unused_cli -Wno-unused-cli)
+            else()
+                set(no_warn_unused_cli --no-warn-unused-cli)
+            endif()
             set(ulp_project_args
                 # The parent passes a superset of variables that different ULP
                 # subproject styles consume (e.g. ULP_VAR_PREFIX only by
                 # ulp_project_default, COMPONENT_INCLUDES only by hand-written
                 # subprojects). Do not warn about the ones a given child ignores.
-                --no-warn-unused-cli
+                ${no_warn_unused_cli}
                 -DIDF_DEFAULT_PROJECT_NAME=${app_name}
                 -DULP_APP_NAME=${app_name}
                 -DIDF_BUILD_V2=y
@@ -162,7 +169,9 @@ function(__setup_ulp_project app_name project_path prefix prefix_append_bin_name
             SOURCE_DIR ${project_path}
             BINARY_DIR ${ulp_binary_dir}
             INSTALL_COMMAND ""
-            CMAKE_ARGS  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+            # <INSTALL_DIR> is the prefix ExternalProject reserves. The install step is empty.
+            CMAKE_ARGS  -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+                        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
                         -DCMAKE_GENERATOR=${CMAKE_GENERATOR}
                         -DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FLAG}
                         -DADD_PICOLIBC_SPECS=${CONFIG_LIBC_PICOLIBC}

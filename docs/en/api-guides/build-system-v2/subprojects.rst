@@ -22,6 +22,8 @@ Adding a subproject
 - ``BUILD_ALWAYS`` is on, so the subproject's build tool runs on every build of the main project and rebuilds what has changed, for example after a change to the subproject's sources or to the main project's configuration. If it is off, the subproject is built only after its configure step runs again, and a change to its sources alone is not built.
 - ``INSTALL_COMMAND`` is empty, so the subproject has no install step. The install step runs after the build and usually copies the subproject's outputs to another directory, for example with ``cmake --install``. The main project usually takes the outputs from the subproject's build directory, so the step is not needed. Set ``INSTALL_COMMAND`` if the outputs must be copied somewhere else.
 
+The subproject's configure command receives ``-DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>`` before the caller's ``CMAKE_ARGS``, so a prefix the caller sets replaces it. ``<INSTALL_DIR>`` is the install prefix ``externalproject_add`` reserves for the subproject. With the empty ``INSTALL_COMMAND``, nothing is installed at that prefix.
+
 The subproject builds no bootloader. The main project builds the bootloader that the application uses.
 
 Every subproject is built with a configuration, the values of the config options that its components use. The configuration comes from one of two places.
@@ -38,7 +40,7 @@ The subproject resolves its configuration from the Kconfig files of the componen
 
 - Its components can add config options.
 - The ``sdkconfig.defaults`` in its directory sets its default values.
-- ``idf.py set-target`` in the main project changes the target of the subproject too.
+- ``idf.py set-target`` in the main project changes the target of the subproject too. The subproject's ``sdkconfig`` is moved to ``sdkconfig.old`` and generated from scratch on the next build, as the main project's is.
 
 Each project resolves its own values, so a config option that both projects declare can have a different value in each. Sometimes the two values must be the same, for example when a source file is compiled into both projects, or when the subproject uses memory that the main project reserves. In that case, import the config option from the main project, see `Importing a config option of the main project`_.
 

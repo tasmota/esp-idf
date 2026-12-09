@@ -9,14 +9,11 @@ idf_build_get_property(non_os_build NON_OS_BUILD)
 idf_build_get_property(custom_secure_service_dir CUSTOM_SECURE_SERVICE_COMPONENT_DIR)
 idf_build_get_property(custom_secure_service_component CUSTOM_SECURE_SERVICE_COMPONENT)
 
-if(IDF_BUILD_V2)
-    # Under build system v2, partition_table/project_include.cmake may run
-    # after this file, so PARTITION_TABLE_BIN_PATH is not yet set. Defer the
-    # read to CMake's generate phase via a generator expression.
-    idf_build_get_property(partition_table_bin PARTITION_TABLE_BIN_PATH GENERATOR_EXPRESSION)
-else()
-    idf_build_get_property(partition_table_bin PARTITION_TABLE_BIN_PATH)
-endif()
+# Under build system v2, partition_table/project_include.cmake may run after
+# this file, so PARTITION_TABLE_BIN_PATH is not set yet. Read it as a generator
+# expression, which externalproject_add resolves at generate time. The value is
+# only used as a CMAKE_ARGS entry below, so the same read works for v1 as well.
+idf_build_get_property(partition_table_bin PARTITION_TABLE_BIN_PATH GENERATOR_EXPRESSION)
 
 if(NOT CONFIG_SECURE_ENABLE_TEE OR non_os_build)
     return()
@@ -92,18 +89,21 @@ __esp_tee_sdkconfig_set(content "CONFIG_APP_PROJECT_VER_FROM_CONFIG" n)
 file(WRITE "${esp_tee_sdkconfig}" "${content}")
 
 set(secure_service_headers_dir "${CMAKE_CURRENT_BINARY_DIR}/secure_service_headers")
-make_directory(${secure_service_headers_dir})
+file(MAKE_DIRECTORY "${secure_service_headers_dir}")
 idf_build_set_property(SECURE_SERVICE_HEADERS_DIR "${secure_service_headers_dir}")
 include_directories("${secure_service_headers_dir}")
 
 externalproject_add(esp_tee
     SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/subproject"
     BINARY_DIR "${TEE_BUILD_DIR}"
-    CMAKE_ARGS  -DSDKCONFIG=${esp_tee_sdkconfig} -DIDF_PATH=${idf_path} -DIDF_TARGET=${idf_target}
+    # <INSTALL_DIR> is the prefix ExternalProject reserves. The install step is empty.
+    CMAKE_ARGS  -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+                -DSDKCONFIG=${esp_tee_sdkconfig} -DIDF_PATH=${idf_path} -DIDF_TARGET=${idf_target}
                 -DCUSTOM_SECURE_SERVICE_COMPONENT=${custom_secure_service_component}
                 -DCUSTOM_SECURE_SERVICE_COMPONENT_DIR=${custom_secure_service_dir}
                 -DSECURE_SERVICE_HEADERS_DIR=${secure_service_headers_dir}
                 -DPARTITION_TABLE_BIN_PATH=${partition_table_bin}
+                -DIDF_BUILD_V2=${IDF_BUILD_V2}
                 -DCCACHE_ENABLE=${CCACHE_ENABLE}
                 ${extra_cmake_args} ${sign_key_arg}
     INSTALL_COMMAND ""

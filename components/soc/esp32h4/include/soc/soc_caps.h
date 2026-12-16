@@ -516,8 +516,7 @@
 
 #define SOC_PM_SUPPORT_REGDMA_TRIGGERED_PHY (1)
 #define SOC_PM_SUPPORT_PMU_MODEM_STATE  (1)
-// /* macro redefine for pass esp_wifi headers md5sum check */
-// #define MAC_SUPPORT_PMU_MODEM_STATE     SOC_PM_SUPPORT_PMU_MODEM_STATE
+#define BLE_SUPPORT_CPU_OFFLOADED_MODE     SOC_PM_SUPPORT_PMU_MODEM_STATE
 #define SOC_PM_REGDMA_MODEM_LINK_PROTECT    (1)
 
 #define SOC_PM_SUPPORT_PMU_CLK_ICG          (1)
@@ -542,8 +541,6 @@
 #define SOC_PM_SUPPORT_BUS_CLK_AUTO_GATE    (1)  /*!<Support hardware auto clock gating for system bus*/
 
 /*-------------------------- CLOCK SUBSYSTEM CAPS ----------------------------------------*/
-#define SOC_CLK_RC_FAST_SUPPORT_CALIBRATION       (1)
-
 #define SOC_MODEM_CLOCK_IS_INDEPENDENT            (1)
 #define SOC_RNG_CLOCK_IS_INDEPENDENT              (1)
 

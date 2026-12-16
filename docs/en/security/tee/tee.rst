@@ -162,7 +162,7 @@ Firmware Versioning
 
 The TEE firmware carries its own version, independent of the ESP-IDF version, in the ``version`` field of its application descriptor (:cpp:type:`esp_app_desc_t`). It is printed in the TEE boot log and reported through the :doc:`attestation <tee-attestation>` token.
 
-The version is defined in :component_file:`esp_tee/version.cmake` and :component_file:`esp_tee/include/esp_tee_version.h` and has the form ``<major>.<minor>.<patch>~v<IDF major>.<IDF minor>.<IDF patch>`` (e.g., ``1.2.0~v6.2.0``), following `Semantic Versioning <https://semver.org/>`_: the TEE version identifies the TEE source, while the suffix identifies the ESP-IDF release it was built with.
+The version is defined in :component_file:`esp_tee/version.cmake` and :component_file:`esp_tee/include/esp_tee_version.h` and has the form ``<major>.<minor>.<patch>~v<IDF major>.<IDF minor>.<IDF patch>`` (e.g., ``1.4.0~v6.3.0``): the TEE version identifies the TEE source, while the suffix identifies the ESP-IDF release it was built with.
 
 .. list-table::
    :header-rows: 1
@@ -173,10 +173,12 @@ The version is defined in :component_file:`esp_tee/version.cmake` and :component
    * - ``1.0.x``
      - v5.5
    * - ``1.1.x``
-     - v6.0, v6.1
+     - v6.0
    * - ``1.2.x``
-     - v6.2
+     - v6.1
    * - ``1.3.x``
+     - v6.2
+   * - ``1.4.x``
      - v6.3
 
 .. note::
@@ -193,6 +195,29 @@ Options that change the compiled TEE code (e.g., the compiler optimization and a
 The image still embeds packaging metadata (flash mode/frequency/size, chip revision bounds, version strings, the ESP-IDF version and the ELF digest), so its plain SHA-256 changes with that metadata even when the compiled code does not.
 
 The **code hash** leaves out the image header, the app descriptor, the checksum and the appended digest, and covers the image segments only, so it identifies the compiled code. It can be computed from a built image with :component_file:`esp_tee/scripts/esp_tee_code_hash/esp_tee_code_hash.py` and is reported by the device in the attestation token (see :doc:`tee-attestation`).
+
+.. _tee-limitations:
+
+Limitations
+-----------
+
+- Multitasking is not supported within the TEE. Secure service calls are processed sequentially, and new requests remain pending until the ongoing call completes.
+- While the TEE accesses flash, the scheduler is suspended and all interrupts not residing in IRAM are disabled to prevent concurrent flash access.
+- The following features are not supported yet:
+
+  .. list::
+
+      - :doc:`Light-sleep and Deep-sleep modes <../../api-reference/system/sleep_modes>`
+      :SOC_SPIRAM_SUPPORTED: - :doc:`External RAM (PSRAM) <../../api-guides/external-ram>`
+
+- The following peripherals are reserved for the TEE and are not accessible from the REE:
+
+  .. list::
+
+      - Memory Monitor
+      - Debug Assistant (Region monitoring)
+      - RISC-V Trace Encoder (see :menuitem:`CONFIG_ESP_RISCV_TRACE_ENABLE`)
+      :SOC_KEY_MANAGER_SUPPORT_KEY_DEPLOYMENT: - Key Manager and Hardware Unique Key (HUK)
 
 Application Examples
 --------------------

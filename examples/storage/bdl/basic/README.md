@@ -52,9 +52,17 @@ instances can corrupt WL metadata.
 Use a different example when you need:
 
 - the shortest first FATFS demo (legacy mount API) → [fatfs/getting_started](../../fatfs/getting_started/)
+- a whole SD card as one FAT volume → [fatfs_sdmmc](../fatfs_sdmmc/)
 - richer POSIX file/directory operations → [fatfs/fs_operations](../../fatfs/fs_operations/)
+- FAT on one raw slice of an SD card → [fatfs_sdmmc_gpart](../fatfs_sdmmc_gpart/)
 - run-time MBR slices on flash or SD → [generic_partition_bdl](../../generic_partition_bdl/)
+- NVS on an IDF partition through BDL → [nvs_partition](../nvs_partition/)
 - FATFS on an external SPI flash chip → [fatfs/ext_flash](../../fatfs/ext_flash/)
+- the same stack with a power-loss journal → [fatfs_wl_jrnl](../advanced/fatfs_wl_jrnl/)
+- FAT on a second NOR chip → [fatfs_ext_flash](../advanced/fatfs_ext_flash/)
+- a journaled whole-card volume → [fatfs_sdmmc_jrnl](../advanced/fatfs_sdmmc_jrnl/)
+- NVS on a slice of external NOR → [nvs_ext_flash](../advanced/nvs_ext_flash/)
+- a journaled slice of an SD card → [fatfs_sdmmc_gpart_jrnl](../advanced/fatfs_sdmmc_gpart_jrnl/)
 
 ## What this example demonstrates
 
@@ -129,6 +137,7 @@ The `f_mount failed (...), formatting...` warning appears on the first run (or
 after `erase-flash`) only, when the volume does not contain a filesystem yet.
 
 ## Notes
+- journaled FAT on a second NOR chip → [fatfs_ext_flash_jrnl](../advanced/fatfs_ext_flash_jrnl/)
 
 * Each `*_get_blockdev()` returns a handle the caller owns. One BDL instance can
   take part in several stacks, so a handle carries no link to the layer below

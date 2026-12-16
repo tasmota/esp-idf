@@ -273,18 +273,29 @@ Each component that owns ioctl definitions must register one or more files conta
 The ``esp_blockdev`` component itself registers its own header, so core commands (``ESP_BLOCKDEV_CMD_MARK_DELETED``, ``ESP_BLOCKDEV_CMD_ERASE_CONTENTS``) are always checked.
 
 When an overlap or invalid range is detected, the build fails with a diagnostic showing the conflicting component names, hex ranges, and source file paths.
+- :example:`storage/bdl/advanced/fatfs_ext_flash_jrnl` (``fatfs_ext_flash_jrnl_bdl``) journals external NOR: ``esp_flash`` → generic partition → wear levelling → ``esp_jrnl`` → FatFS.
 
 .. note::
 
    Adjacent ranges are valid. For example ``0x10 – 0x1F`` and ``0x20 – 0x2F`` do **not** overlap.
 
+- :example:`storage/bdl/advanced/fatfs_sdmmc_gpart_jrnl` (``fatfs_sdmmc_gpart_jrnl_bdl``) journals one slice of an SD card: SDMMC → generic partition → ``esp_jrnl`` → FatFS.
+
 .. _blockdev-apis:
+
+- :example:`storage/bdl/advanced/fatfs_sdmmc_jrnl` (``fatfs_sdmmc_jrnl_bdl``) journals a whole SD card: ``sdmmc_get_blockdev()`` → ``esp_jrnl_get_blockdev()`` → FatFS.
 
 Application Examples
 --------------------
 
 - :example:`storage/bdl/basic` (``fatfs_wl_bdl``) demonstrates the basic BDL stack for a read-write FAT volume on internal SPI flash: ``esp_partition`` → wear levelling → FatFS via ``esp_vfs_fat_bdl_mount()``.
+- :example:`storage/bdl/fatfs_sdmmc` (``fatfs_sdmmc_bdl``) mounts FatFS on a whole SD card: ``sdmmc_get_blockdev()`` → ``esp_vfs_fat_bdl_mount()``.
+- :example:`storage/bdl/advanced/fatfs_ext_flash` (``fatfs_ext_flash_bdl``) puts FatFS on external NOR: ``esp_flash_get_blockdev()`` → generic partition → wear levelling → FatFS. The slice is the whole chip when the chip is smaller than 1 MiB.
+- :example:`storage/bdl/fatfs_sdmmc_gpart` (``fatfs_sdmmc_gpart_bdl``) mounts FatFS on one slice of an SD card: ``sdmmc_get_blockdev()`` → ``esp_blockdev_generic_partition_get()`` → ``esp_vfs_fat_bdl_mount()``.
+- :example:`storage/bdl/advanced/nvs_ext_flash` (``nvs_ext_flash_bdl``) keeps NVS on a 24 KB slice of external NOR: ``esp_flash_get_blockdev()`` → ``esp_blockdev_generic_partition_get()`` → ``nvs_flash_init_partition_bdl()``.
+- :example:`storage/bdl/nvs_partition` (``nvs_partition_bdl``) initializes NVS from a partition block device: ``esp_partition_get_blockdev()`` → ``nvs_flash_init_partition_bdl()``.
 - :example:`storage/generic_partition_bdl` demonstrates how to partition a raw block device at run time using only the Block Device Layer, by writing an MBR partition table onto a whole-disk BDL (a SPI flash data partition or an SD/eMMC card) and mounting FATFS and LittleFS on generic-partition BDL slices.
+- :example:`storage/bdl/advanced/fatfs_wl_jrnl` (``fatfs_wl_jrnl_bdl``) is the basic stack plus a journal: ``esp_partition`` → wear levelling → ``esp_jrnl`` → FatFS.
 
 API Reference
 -------------

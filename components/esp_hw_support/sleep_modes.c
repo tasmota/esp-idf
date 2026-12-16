@@ -54,6 +54,10 @@
 #include "hal/timer_ll.h"
 #endif
 
+#if SOC_PM_SUPPORT_PMU_MODEM_STATE
+#include "esp_private/pm_impl.h"
+#endif
+
 #if !SOC_PMU_SUPPORTED
 #include "hal/rtc_cntl_ll.h"
 #endif
@@ -199,14 +203,14 @@
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define DEFAULT_SLEEP_OUT_OVERHEAD_US       (318)
 #define DEFAULT_HARDWARE_OUT_OVERHEAD_US    (56)
-#define PVT_REINIT_COST_US                  (60)
+#define PVT_REINIT_COST_US                  (110)
 #elif CONFIG_IDF_TARGET_ESP32C5
 #define DEFAULT_SLEEP_OUT_OVERHEAD_US       (318)
 #define DEFAULT_HARDWARE_OUT_OVERHEAD_US    (56)
 #define PVT_REINIT_COST_US                  (75)
 #elif CONFIG_IDF_TARGET_ESP32C61
 #define DEFAULT_SLEEP_OUT_OVERHEAD_US       (230)
-#define PVT_REINIT_COST_US                  (90)
+#define PVT_REINIT_COST_US                  (140)
 #define DEFAULT_HARDWARE_OUT_OVERHEAD_US    (70)
 #elif CONFIG_IDF_TARGET_ESP32H2
 #define DEFAULT_SLEEP_OUT_OVERHEAD_US       (118)
@@ -767,7 +771,7 @@ static SLEEP_FN_ATTR void misc_modules_sleep_prepare(uint32_t sleep_flags, bool 
 #endif
     }
 #if CONFIG_ESP_ENABLE_PVT && SOC_PVT_EN_WITH_SLEEP
-    pvt_func_enable(false);
+    pvt_auto_dbias_enable(false, false);
 #endif
 
     if (s_sleep_sub_mode_ref_cnt[ESP_SLEEP_USE_ADC_TSEN_MONITOR_MODE] == 0) {
@@ -782,11 +786,10 @@ static SLEEP_FN_ATTR void misc_modules_sleep_prepare(uint32_t sleep_flags, bool 
 static SLEEP_FN_ATTR void misc_modules_wake_prepare(uint32_t sleep_flags)
 {
 #if CONFIG_ESP_ENABLE_PVT && SOC_PVT_EN_WITH_SLEEP
-    if ((sleep_flags & PMU_SLEEP_PD_CPU) && !(sleep_flags & PMU_SLEEP_PD_TOP)) {
-        /* If TOP is powered down, configuration in pvt_auto_dbias_init was already restored in wakeup retention*/
-        pvt_auto_dbias_init();
-    }
-    pvt_func_enable(true);
+    /* PD CPU without TOP: soft-reset + rewrite config.
+     * PD TOP: REGDMA already restored channel/cmd/timer; only re-enable clocks/timer. */
+    bool pvt_reconfig = (sleep_flags & PMU_SLEEP_PD_CPU) && !(sleep_flags & PMU_SLEEP_PD_TOP);
+    pvt_auto_dbias_enable(true, pvt_reconfig);
 #endif
 
 #if CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
@@ -1173,13 +1176,16 @@ static esp_err_t SLEEP_FN_ATTR esp_sleep_start(uint32_t sleep_flags, uint32_t cl
         suspend_cache();
     }
 #endif
-    // Restore CPU frequency (Will fallback to rtc_clk_cpu_freq_set_config if PLL source is not configured.)
-    rtc_clk_cpu_freq_set_config_fast(&cpu_freq_config);
+    // Restore CPU frequency
 #if SOC_PM_SUPPORT_PMU_MODEM_STATE
     if (pmu_sleep_pll_already_enabled()) {
-        rtc_clk_modem_pll_lock_release();
-    }
+        rtc_clk_cpu_freq_to_pll_and_pll_lock_release(esp_pm_impl_get_cpu_freq(PM_MODE_CPU_MAX));
+    } else
 #endif
+    {
+        rtc_clk_cpu_freq_set_config(&cpu_freq_config);
+    }
+
     esp_sleep_execute_event_callbacks(SLEEP_EVENT_SW_CLK_READY, (void *)0);
 
     if (!deep_sleep) {

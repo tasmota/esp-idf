@@ -115,6 +115,9 @@ BLE_LOG_STATIC BLE_LOG_DRAM_ATTR uint32_t lbm_enabled = 0;
 BLE_LOG_STATIC volatile bool flush_in_progress = false;
 BLE_LOG_STATIC BLE_LOG_DRAM_ATTR ble_log_pool_t g_pool;
 BLE_LOG_STATIC BLE_LOG_DRAM_ATTR ble_log_stat_mgr_t stat_mgr_ctx[BLE_LOG_SRC_MAX];
+/* Shadow snapshot of lost_frame_cnt for the loss warning; only the
+ * runtime task reads and writes it, so plain loads/stores suffice. */
+BLE_LOG_STATIC BLE_LOG_DRAM_ATTR uint32_t loss_shadow[BLE_LOG_SRC_MAX];
 /* Global SN (core logs and snapshots) and the snapshot-only anchor count;
  * task bindings and REDIR retain independent sequences. */
 BLE_LOG_STATIC BLE_LOG_DRAM_ATTR uint32_t g_frame_sn;
@@ -507,14 +510,31 @@ ble_log_prph_trans_t *ble_log_pool_acquire(size_t log_len,
         return NULL;
     }
 
+    ble_log_prph_trans_t *trans =
+        ble_log_pool_try_claim_available(frame_len, use_reserve);
+    /* The shared ESP Timer task cannot wait for its own dispatcher.
+     * Check its identity only on the yieldable, would-wait path. */
+    if (trans || !wait || !BLE_LOG_ATOMIC_LOAD_ACQUIRE(lbm_enabled) ||
+            ble_log_rt_is_timer_task()) {
+        return trans;
+    }
+
+    /* Bounded total wait: establish the budget once, on the first
+     * failed would-wait attempt. Fast paths and no-wait callers never
+     * touch the RTOS timeout state. -1 builds stay infinite. */
+    TickType_t remaining = BLE_LOG_POOL_WAIT_TICKS;
+    if (remaining == 0) {
+        return NULL;
+    }
+    const bool finite = remaining != portMAX_DELAY;
+    TimeOut_t timeout;
+    if (finite) {
+        vTaskSetTimeOutState(&timeout);
+    }
+
     for (;;) {
-        ble_log_prph_trans_t *trans =
-            ble_log_pool_try_claim_available(frame_len, use_reserve);
-        /* The shared ESP Timer task cannot wait for its own dispatcher.
-         * Check its identity only on the yieldable, would-wait path. */
-        if (trans || !wait || !BLE_LOG_ATOMIC_LOAD_ACQUIRE(lbm_enabled) ||
-                ble_log_rt_is_timer_task()) {
-            return trans;
+        if (!BLE_LOG_ATOMIC_LOAD_ACQUIRE(lbm_enabled)) {
+            return NULL;
         }
 
         ble_log_pool_waiter_adjust(1);
@@ -529,11 +549,18 @@ ble_log_prph_trans_t *ble_log_pool_acquire(size_t log_len,
             ble_log_pool_waiter_adjust(-1);
             return NULL;
         }
+        /* The budget is consumed only here, right before parking, so a
+         * wakeup near the deadline cannot swallow the last recycle
+         * notification while leaving a free buffer behind. */
+        if (finite && xTaskCheckForTimeOut(&timeout, &remaining)) {
+            ble_log_pool_waiter_adjust(-1);
+            return NULL;
+        }
 
         /* A parked LL task keeps its waiter registration but releases the
          * normal writer reference so flush/deinit can close the gate. */
         BLE_LOG_REF_COUNT_RELEASE(&lbm_ref_count);
-        xSemaphoreTake(g_pool.sem, portMAX_DELAY);
+        (void)xSemaphoreTake(g_pool.sem, remaining);
         BLE_LOG_REF_COUNT_ACQUIRE_SEQ_CST(&lbm_ref_count);
         ble_log_pool_waiter_adjust(-1);
 #if CONFIG_BLE_LOG_PRPH_TEST
@@ -545,6 +572,10 @@ ble_log_prph_trans_t *ble_log_pool_acquire(size_t log_len,
         if (!BLE_LOG_ATOMIC_LOAD_ACQUIRE(lbm_enabled)) {
             return NULL;
         }
+        /* Wake, timeout, or xTaskAbortDelay(): all return to the loop
+         * top, which re-registers, retries the claim, and then checks
+         * the same remaining budget. The -1 build therefore keeps its
+         * current retry-forever semantics. */
     }
 }
 
@@ -616,17 +647,21 @@ void ble_log_pool_finish_frame(ble_log_prph_trans_t *trans, uint16_t payload_len
     }
 }
 
-BLE_LOG_IRAM_ATTR BLE_LOG_STATIC bool ble_log_writer_acquire(void)
-{
-    /* Rejected calls must leave no reference if their task is deleted. */
-    BLE_LOG_ENTER_CRITICAL();
-    bool enabled = BLE_LOG_ATOMIC_LOAD_ACQUIRE(lbm_enabled);
-    if (enabled) {
-        BLE_LOG_REF_COUNT_ACQUIRE_SEQ_CST(&lbm_ref_count);
-    }
-    BLE_LOG_EXIT_CRITICAL();
-    return enabled;
-}
+/* Writer admission takes no lock: a controller writer may already hold its
+ * own critical section, which ble_log_sync_sample() enters under
+ * ble_log_spin_lock to read the link-layer clock. The seq_cst
+ * increment/recheck pairs with the seq_cst gate close in
+ * ble_log_lbm_disable() before the closer waits for writers. The relaxed
+ * pre-check keeps writers that meet an already closed gate off the count:
+ * teardown deletes the controller task after the drain, and a deletion
+ * between the increment and the release would leak a reference that the
+ * next drain waits on. */
+#define BLE_LOG_WRITER_ACQUIRE() \
+    (BLE_LOG_ATOMIC_LOAD_RELAXED(lbm_enabled) && \
+     ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_enabled))
+/* Lifetime reference for calls that must also run while writers are paused
+ * (enable, flush, snapshots, dump): gated by init state, not by enable. */
+#define BLE_LOG_LIFETIME_ACQUIRE() ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_inited)
 
 /* ---------------------------------------------- */
 /*     CLAIM / COMMIT INTERFACE (holds lock)      */
@@ -645,7 +680,7 @@ uint8_t *ble_log_claim(ble_log_src_t src_code, size_t max_len,
     }
     *handle = UINT32_MAX;
 
-    if (!ble_log_writer_acquire()) {
+    if (!BLE_LOG_WRITER_ACQUIRE()) {
         return NULL;
     }
 
@@ -785,6 +820,7 @@ bool ble_log_lbm_init(void)
     g_pool.free_bitmap = BLE_LOG_POOL_ALL_MASK;
     g_pool.open_bitmap = 0;
     BLE_LOG_MEMSET(stat_mgr_ctx, 0, sizeof(stat_mgr_ctx));
+    BLE_LOG_MEMSET(loss_shadow, 0, sizeof(loss_shadow));
     g_frame_sn = 0;
     g_anchor_count = 0;
     /* Task registry: fresh epoch (registry, sequence and its dedicated
@@ -845,7 +881,7 @@ bool ble_log_lbm_wait_writers(uint32_t caller_refs)
 
 void ble_log_lbm_begin_deinit(void)
 {
-    /* Serialize gate closure with writer admission and enable. */
+    /* Serialize gate closure with enable and flush restore. */
     BLE_LOG_ENTER_CRITICAL();
     ble_log_lbm_disable();
     BLE_LOG_ATOMIC_STORE_SEQ_CST(lbm_inited, false);
@@ -877,6 +913,27 @@ void ble_log_snapshot_stats(ble_log_source_stat_t *snapshots)
             BLE_LOG_ATOMIC_LOAD_RELAXED(stat_mgr->counters.lost_frame_cnt);
         snapshots[i].written_bytes_cnt =
             BLE_LOG_ATOMIC_LOAD_RELAXED(stat_mgr->counters.written_bytes_cnt);
+    }
+}
+
+void ble_log_lbm_take_loss_window(uint32_t by_source[BLE_LOG_SRC_MAX])
+{
+    /* Read the current counters once; a concurrent mark_lost that lands
+     * after the load simply belongs to the next window.
+     *
+     * A ble_log_flush() reset is not synchronized with the shadow: the
+     * counters restart at zero while loss_shadow keeps the pre-flush value,
+     * so this window reports max(0, current - shadow). Losses counted after
+     * the reset can therefore be under-reported, or dropped entirely (shadow
+     * 10, reset, 7 new losses -> 0 reported). Accepted for this delivery
+     * stage; an accurate post-flush window needs an independent
+     * producer-side counter. */
+    for (int i = 0; i < BLE_LOG_SRC_MAX; i++) {
+        uint32_t current =
+            BLE_LOG_ATOMIC_LOAD_RELAXED(stat_mgr_ctx[i].counters.lost_frame_cnt);
+        uint32_t last = loss_shadow[i];
+        by_source[i] = current >= last ? current - last : 0;
+        loss_shadow[i] = current;
     }
 }
 
@@ -955,7 +1012,7 @@ bool ble_log_internal_snapshot(uint16_t reason_flags,
 #endif
     /* Internal Snapshots are system output and outlive the public producer
      * gate. Only LBM teardown stops new snapshots. */
-    if (!ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_inited)) {
+    if (!BLE_LOG_LIFETIME_ACQUIRE()) {
         return false;
     }
     if (!internal_trans) {
@@ -1060,7 +1117,7 @@ void ble_log_lbm_flush_open_trans(void)
 {
     /* Periodic OPEN flush is system output, independent from the public
      * producer gate. LBM teardown remains the lifetime boundary. */
-    if (!ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_inited)) {
+    if (!BLE_LOG_LIFETIME_ACQUIRE()) {
         return;
     }
 
@@ -1123,7 +1180,7 @@ bool ble_log_enable(bool enable)
         ble_log_test_enable_before_lifecycle_lock_hook();
     }
 #endif
-    if (!ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_inited)) {
+    if (!BLE_LOG_LIFETIME_ACQUIRE()) {
         return false;
     }
 
@@ -1157,7 +1214,7 @@ bool ble_log_enable(bool enable)
 
 void ble_log_pause(void)
 {
-    /* Lifecycle calls are serialized; share the lock with writer admission. */
+    /* Lifecycle calls are serialized by ble_log_spin_lock. */
     BLE_LOG_ENTER_CRITICAL();
     if (!BLE_LOG_ATOMIC_LOAD_ACQUIRE(lbm_inited)) {
         BLE_LOG_EXIT_CRITICAL();
@@ -1182,7 +1239,7 @@ void ble_log_flush(void)
     flush_in_progress = true;
     BLE_LOG_EXIT_CRITICAL();
 
-    if (!ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_inited)) {
+    if (!BLE_LOG_LIFETIME_ACQUIRE()) {
         goto done;
     }
 
@@ -1258,7 +1315,7 @@ bool ble_log_write_hex(ble_log_src_t src_code, const uint8_t *addr, size_t len)
         return false;
     }
 
-    if (!ble_log_writer_acquire()) {
+    if (!BLE_LOG_WRITER_ACQUIRE()) {
         return false;
     }
     /* One Global SN per attempt, consumed before the length and pool checks
@@ -1312,7 +1369,7 @@ void ble_log_write_hex_ll(uint32_t len, const uint8_t *addr,
         return;
     }
 
-    if (!ble_log_writer_acquire()) {
+    if (!BLE_LOG_WRITER_ACQUIRE()) {
         return;
     }
 
@@ -1371,7 +1428,7 @@ failed:
 
 void ble_log_dump_to_console(void)
 {
-    if (!ble_log_ref_count_try_acquire(&lbm_ref_count, &lbm_inited)) {
+    if (!BLE_LOG_LIFETIME_ACQUIRE()) {
         return;
     }
 

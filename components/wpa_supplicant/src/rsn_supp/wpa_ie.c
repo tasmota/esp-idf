@@ -44,6 +44,30 @@ int  wpa_parse_wpa_ie(const u8 *wpa_ie, size_t wpa_ie_len,
     return wpa_parse_wpa_ie_wpa(wpa_ie, wpa_ie_len, data);
 }
 
+/**
+ * wpa_parse_wpa_ie_scan_only - Parse WPA/RSN IE for scan result display
+ * @wpa_ie: Pointer to WPA or RSN IE
+ * @wpa_ie_len: Length of the WPA/RSN IE
+ * @data: Pointer to data area for parsing results
+ * Returns: 0 on success, -1 on failure
+ *
+ * Parse WPA/RSN IE without build-time feature restrictions so scan results
+ * can report all advertised ciphers and AKMs.
+ */
+int wpa_parse_wpa_ie_scan_only(const u8 *wpa_ie, size_t wpa_ie_len,
+			       struct wpa_ie_data *data)
+{
+    if (wpa_ie_len >= 1 && wpa_ie[0] == WLAN_EID_RSN) {
+        return wpa_parse_wpa_ie_rsn_scan_only(wpa_ie, wpa_ie_len, data);
+    } else if (wpa_ie_len >= 1 && wpa_ie[0] == WLAN_EID_RSNX) {
+        return wpa_parse_wpa_ie_rsnxe_scan_only(wpa_ie, wpa_ie_len, data);
+    } else if (wpa_ie_len >= 1 && wpa_ie[0] == WLAN_EID_WAPI) {
+        return 0;
+    }
+
+    return wpa_parse_wpa_ie_wpa(wpa_ie, wpa_ie_len, data);
+}
+
 
 static int  wpa_gen_wpa_ie_wpa(u8 *wpa_ie, size_t wpa_ie_len,
                   int pairwise_cipher, int group_cipher,
@@ -233,6 +257,15 @@ static int wpa_gen_wpa_ie_rsn(u8 *rsn_ie, size_t rsn_ie_len,
         capab |= WPA_CAPABILITY_SPP_REQUIRED;
     }
 
+    /* Extended Key ID for Individually Addressed Frames: advertise only
+     * for RSN with CCMP/GCMP pairwise ciphers (not for TKIP or FT, whose
+     * key installation paths do not support a second PTK slot). */
+    if ((pairwise_cipher & (WPA_CIPHER_CCMP | WPA_CIPHER_GCMP |
+                WPA_CIPHER_GCMP_256)) &&
+            !wpa_key_mgmt_ft(key_mgmt)) {
+        capab |= WPA_CAPABILITY_EXT_KEY_ID_FOR_UNICAST;
+    }
+
     WPA_PUT_LE16(pos, capab);
     pos += 2;
 
@@ -381,6 +414,15 @@ static int  wpa_parse_generic(const u8 *pos, const u8 *end,
 		ie->mac_addr = pos + 2 + RSN_SELECTOR_LEN;
 		ie->mac_addr_len = pos[1] - RSN_SELECTOR_LEN;
 		wpa_hexdump(MSG_DEBUG, "WPA: MAC Address in EAPOL-Key",
+			    pos, pos[1] + 2);
+		return 0;
+	}
+
+	if (pos[1] >= RSN_SELECTOR_LEN + 1 &&
+	    RSN_SELECTOR_GET(pos + 2) == RSN_KEY_DATA_KEYID) {
+		ie->key_id = pos + 2 + RSN_SELECTOR_LEN;
+		ie->key_id_len = pos[1] - RSN_SELECTOR_LEN;
+		wpa_hexdump(MSG_DEBUG, "WPA: KeyID in EAPOL-Key",
 			    pos, pos[1] + 2);
 		return 0;
 	}

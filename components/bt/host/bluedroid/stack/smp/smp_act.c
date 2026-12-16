@@ -209,6 +209,16 @@ void smp_send_app_cback(tSMP_CB *p_cb, tSMP_INT_DATA *p_data)
                     p_cb->local_r_key &= ~SMP_SEC_KEY_TYPE_LK;
                 }
 
+                /* CT2 advertises h7 support for cross transport key derivation
+                ** and is dropped by BTM_LE_AUTH_REQ_MASK, so restore it here
+                ** once the LinkKey bit survived the checks above. h7 still only
+                ** applies when the peer sets CT2 as well, see smp_use_h7().
+                */
+                if ((p_cb->local_i_key & SMP_SEC_KEY_TYPE_LK) &&
+                        (p_cb->local_r_key & SMP_SEC_KEY_TYPE_LK)) {
+                    p_cb->loc_auth_req |= SMP_CT2_SUPPORT_BIT;
+                }
+
                 SMP_TRACE_DEBUG("set auth_req: 0x%02x, local_i_key: 0x%02x, local_r_key: 0x%02x\n",
                                   p_cb->loc_auth_req, p_cb->local_i_key, p_cb->local_r_key);
 
@@ -1456,9 +1466,10 @@ void smp_check_auth_req(tSMP_CB *p_cb, tSMP_INT_DATA *p_data)
         /* The new pairing has been authenticated and the link is now encrypted with the
            freshly generated key, so the previous bond can be dropped. Doing it here rather
            than when the Pairing Request is exchanged keeps the old key in place for a
-           pairing that never completes. */
+           pairing that never completes. Encryption with an existing bond must retain
+           its keys. */
         tBTM_SEC_DEV_REC *p_dev_rec = btm_find_dev(p_cb->pairing_bda);
-        if (p_dev_rec) {
+        if (p_dev_rec && (p_cb->flags & SMP_PAIR_FLAG_ENC_AFTER_PAIR)) {
             if (p_dev_rec->ble.key_type & (BTM_LE_KEY_PENC | BTM_LE_KEY_LENC)) {
                 SMP_TRACE_DEBUG("LE replace bond after enc, BDA:0x%02X%02X%02X%02X%02X%02X",
                                 p_cb->pairing_bda[0], p_cb->pairing_bda[1], p_cb->pairing_bda[2],

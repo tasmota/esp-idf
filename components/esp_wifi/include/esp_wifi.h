@@ -481,13 +481,14 @@ esp_err_t esp_wifi_restore(void);
   * @attention 4. This API attempts to connect to an Access Point (AP) only once. To enable reconnection in case of a connection failure, please use
   *               the 'failure_retry_cnt' feature in the 'wifi_sta_config_t'. Users are suggested to implement reconnection logic in their application
   *               for scenarios where the specified AP does not exist, or reconnection is desired after the device has received a disconnect event.
+  * @attention 5. This API will return ESP_ERR_WIFI_CONN if the station is already in CONNECTING state.
   *
   * @return
   *    - ESP_OK: succeed
   *    - ESP_ERR_WIFI_NOT_INIT: WiFi is not initialized by esp_wifi_init
   *    - ESP_ERR_WIFI_NOT_STARTED: WiFi is not started by esp_wifi_start
   *    - ESP_ERR_WIFI_MODE: WiFi mode error
-  *    - ESP_ERR_WIFI_CONN: WiFi internal error, station or soft-AP control block wrong
+  *    - ESP_ERR_WIFI_CONN: WiFi internal error, station or soft-AP control block wrong, or station is already in CONNECTING state
   *    - ESP_ERR_WIFI_SSID: SSID of AP which station connects is invalid
   */
 esp_err_t esp_wifi_connect(void);
@@ -1878,7 +1879,11 @@ esp_err_t esp_wifi_get_bandwidths(wifi_interface_t ifx, wifi_bandwidths_t *bw);
 /**
   * @brief      Send action frame on target channel
   *
-  * @attention 1. The API returns ESP_FAIL while a CSA is pending. An ongoing operation is cancelled
+  * @attention 1. This API will return ESP_FAIL when called for STA interface (req->ifx == WIFI_IF_STA)
+  *               while the station is in CONNECTING state.
+  * @attention 2. When PMF is enabled, broadcast action frames must be non-robust.
+  * @attention 3. wait_time_ms must be greater than 0. If wait_time_ms is 0, the API returns ESP_ERR_WIFI_ARG.
+  * @attention 4. The API returns ESP_FAIL while a CSA is pending. An ongoing operation is cancelled
   *               when a CSA is received or initiated.
   *
   * @param    req   action tx request structure containing relevant fields
@@ -1886,15 +1891,19 @@ esp_err_t esp_wifi_get_bandwidths(wifi_interface_t ifx, wifi_bandwidths_t *bw);
   * @return
   *    - ESP_OK: succeed
   *    - ESP_ERR_NO_MEM: failed to allocate memory
-  *    - ESP_ERR_INVALID_ARG: the <channel, sec_channel> pair is invalid
-  *    - ESP_FAIL: failed to send frame or a CSA is pending
+  *    - ESP_ERR_WIFI_MODE: WiFi mode is wrong
+  *    - ESP_ERR_WIFI_ARG: the <channel, sec_channel> pair is invalid or destination MAC address is all zeros, or wait_time_ms is 0
+  *    - ESP_FAIL: failed to send frame or STA is in CONNECTING state or a CSA is pending
   */
 esp_err_t esp_wifi_action_tx_req(wifi_action_tx_req_t *req);
 
 /**
   * @brief      Remain on the target channel for required duration
   *
-  * @attention 1. The API returns ESP_FAIL while a CSA is pending. An ongoing operation is cancelled
+  * @attention 1. The API returns ESP_FAIL when called for STA interface (req->ifx == WIFI_IF_STA)
+  *               while the station is in CONNECTING state.
+  * @attention 2. wait_time_ms must be greater than 0 for WIFI_ROC_REQ only.
+  * @attention 3. The API returns ESP_FAIL while a CSA is pending. An ongoing operation is cancelled
   *               when a CSA is received or initiated.
   *
   * @param    req  roc request structure containing relevant fields
@@ -1902,8 +1911,9 @@ esp_err_t esp_wifi_action_tx_req(wifi_action_tx_req_t *req);
   * @return
   *    - ESP_OK: succeed
   *    - ESP_ERR_NO_MEM: failed to allocate memory
-  *    - ESP_ERR_INVALID_ARG: the <channel, sec_channel> pair is invalid
-  *    - ESP_FAIL: failed to perform roc operation or a CSA is pending
+  *    - ESP_ERR_WIFI_MODE: WiFi mode is wrong
+  *    - ESP_ERR_WIFI_ARG: the <channel, sec_channel> pair is invalid or wait_time_ms is 0 for WIFI_ROC_REQ
+  *    - ESP_FAIL: failed to perform roc operation or STA is in CONNECTING state or a CSA is pending
   */
 esp_err_t esp_wifi_remain_on_channel(wifi_roc_req_t * req);
 
@@ -1920,6 +1930,22 @@ esp_err_t esp_wifi_remain_on_channel(wifi_roc_req_t * req);
   */
 esp_err_t esp_wifi_beacon_offset_sample_beacon(void);
 #endif
+
+/**
+  * @brief      Configure if WIFI_EVENT_STA_TBTT event is enabled
+  *
+  * @attention 1. This API should be called after initialization.
+  * @attention 2. The TBTT event works with all power save types and is posted at the actual wake-up interval
+  *               determined by the current power save type.
+  * @attention 3. Event posting is best-effort and non-blocking. Events are silently dropped when the event queue is full.
+  *
+  * @param      enabled True to enable WIFI_EVENT_STA_TBTT event, false to disable
+  *
+  * @return
+  *    - ESP_OK: succeed
+  *    - others: failed
+  */
+esp_err_t esp_wifi_configure_station_tbtt_event(bool enabled);
 
 #ifdef __cplusplus
 }

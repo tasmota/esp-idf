@@ -519,6 +519,10 @@ config SOC_DAC_SUPPORT_BUFFER_CFG
     bool
     default y
 
+config SOC_DAC_SUPPORT_SAMPLE_HOLD
+    bool
+    default y
+
 config SOC_CACHE_WRITEBACK_SUPPORTED
     bool
     default y
@@ -538,6 +542,10 @@ config SOC_CACHE_CNT_SUPPORTED
 config SOC_CACHE_CNT_UNITS_NUM
     int
     default 4
+
+config SOC_CACHE_HAS_ARBITER_LIVELOCK_BUG
+    bool
+    default y
 
 config SOC_CPU_CORES_NUM
     int
@@ -1356,6 +1364,10 @@ config SOC_FLASH_ENCRYPTED_XTS_AES_BLOCK_MAX
     default 64
 
 config SOC_PSRAM_ENCRYPTION_PAGE_CONFIGURABLE
+    bool
+    default y
+
+config SOC_CRYPTO_DPA_PROTECTION_SUPPORTED
     bool
     default y
 

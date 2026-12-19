@@ -69,7 +69,7 @@ if(CONFIG_IDF_TOOLCHAIN_GCC)
         # --gc-sections option.
         get_picolibc_specs_path(picolibc_specs_path)
         idf_toolchain_add_flags(COMPILE_OPTIONS "\"-specs=${picolibc_specs_path}\"")
-        if(LIBC_PICOLIBC_NEWLIB_COMPATIBILITY)
+        if(CONFIG_LIBC_PICOLIBC_NEWLIB_COMPATIBILITY)
             idf_toolchain_add_flags(COMPILE_OPTIONS "-D__STDC_WANT_LIB_EXT1__=0")
         endif()
     else()

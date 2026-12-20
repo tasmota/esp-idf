@@ -75,7 +75,7 @@ if(CONFIG_IDF_TOOLCHAIN_GCC)
         idf_toolchain_add_flags(COMPILE_OPTIONS "\"-specs=${picolibc_specs_path}\"")
         # TODO GCC-495:remove
         idf_toolchain_add_flags(COMPILE_OPTIONS "-D__PICOLIBC_ERRNO_FUNCTION=__errno")
-        if(CONFIG_LIBC_PICOLIBC_NEWLIB_COMPATIBILITY)
+        if(LIBC_PICOLIBC_NEWLIB_COMPATIBILITY)
             idf_toolchain_add_flags(COMPILE_OPTIONS "-D__STDC_WANT_LIB_EXT1__=0")
         endif()
     endif()

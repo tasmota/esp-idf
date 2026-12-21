@@ -31,8 +31,10 @@ menu "PSRAM config"
             Select the speed for the PSRAM chip.
 
         config SPIRAM_SPEED_250M
-            depends on !ESP32P4_SELECTS_REV_LESS_V3
             bool "250MHz clock speed"
+            help
+                On chips below rev v3 (ESP32P4_SELECTS_REV_LESS_V3) 250MHz is not
+                validated by Espressif and runs out of spec. Test it before use.
 
         config SPIRAM_SPEED_200M
             bool "200MHz clock speed"

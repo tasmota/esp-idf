@@ -7,8 +7,12 @@
 #ifndef __ESP_BLUFI_H__
 #define __ESP_BLUFI_H__
 
+#include <stdbool.h>
+
 #include "esp_blufi_api.h"
 #include "esp_err.h"
+#include "sdkconfig.h"
+#include "soc/soc_caps.h"
 
 #ifdef CONFIG_BT_NIMBLE_ENABLED
 #include "nimble/ble.h"
@@ -87,7 +91,9 @@ void bleprph_advertise(void);
 /* send notifications */
 void esp_blufi_send_notify(void *arg);
 
-/* Deinitialise blufi */
+/* Deinitialise blufi.
+ * Caller must ensure BLE events have already stopped, for example advertising
+ * is stopped and the connection is disconnected. */
 void esp_blufi_deinit(void);
 /* disconnect */
 void esp_blufi_disconnect(void);
@@ -101,7 +107,8 @@ void esp_blufi_adv_start(void);
 /* Start advertisement with specified name. if the name is NULL just start advertisement */
 void esp_blufi_adv_start_with_name(const char *name);
 
-void esp_blufi_send_encap(void *arg);
+bool esp_blufi_can_send(void);
+bool esp_blufi_send_encap(void *arg);
 
 /*
  * @brief Initiate BLE security request with the connected peer device.

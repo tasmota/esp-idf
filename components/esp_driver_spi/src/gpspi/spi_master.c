@@ -482,20 +482,6 @@ esp_err_t spi_bus_add_device(spi_host_device_t host_id, const spi_device_interfa
         SPI_CHECK(dev_config->post_cb != NULL, "use feature flag 'SPI_DEVICE_NO_RETURN_RESULT' but no post callback function sets", ESP_ERR_INVALID_ARG);
     }
 
-    uint32_t lock_flag = ((dev_config->spics_io_num != -1) ? SPI_BUS_LOCK_DEV_FLAG_CS_REQUIRED : 0);
-
-    spi_bus_lock_dev_config_t lock_config = {
-        .flags = lock_flag,
-    };
-    spi_bus_lock_dev_handle_t dev_handle;
-    err = spi_bus_lock_register_dev(bus_attr->lock, &lock_config, &dev_handle);
-    if (err != ESP_OK) {
-        goto nomem;
-    }
-
-    int freecs = spi_bus_lock_get_dev_id(dev_handle);
-    SPI_CHECK(freecs != -1, "no free cs pins for the host", ESP_ERR_NOT_FOUND);
-
     //input parameters to calculate timing configuration
     int half_duplex = dev_config->flags & SPI_DEVICE_HALFDUPLEX ? 1 : 0;
     int no_compensate = dev_config->flags & SPI_DEVICE_NO_DUMMY ? 1 : 0;
@@ -521,6 +507,23 @@ esp_err_t spi_bus_add_device(spi_host_device_t host_id, const spi_device_interfa
     temp_timing_conf.rx_sample_point = dev_config->sample_point;
     if (temp_timing_conf.rx_sample_point == SPI_SAMPLING_POINT_PHASE_1) {
         SPI_CHECK(spi_ll_master_is_rx_std_sample_supported(), "SPI_SAMPLING_POINT_PHASE_1 is not supported on this chip", ESP_ERR_NOT_SUPPORTED);
+    }
+
+    uint32_t lock_flag = ((dev_config->spics_io_num != -1) ? SPI_BUS_LOCK_DEV_FLAG_CS_REQUIRED : 0);
+
+    spi_bus_lock_dev_config_t lock_config = {
+        .flags = lock_flag,
+    };
+    spi_bus_lock_dev_handle_t dev_handle = NULL;
+    err = spi_bus_lock_register_dev(bus_attr->lock, &lock_config, &dev_handle);
+    if (err != ESP_OK) {
+        goto nomem;
+    }
+
+    int freecs = spi_bus_lock_get_dev_id(dev_handle);
+    if (freecs == -1) {
+        spi_bus_lock_unregister_dev(dev_handle);
+        SPI_CHECK(false, "no free cs pins for the host", ESP_ERR_NOT_FOUND);
     }
 
     //Allocate memory for device
@@ -596,7 +599,9 @@ nomem:
         if (dev->ret_queue) {
             vQueueDelete(dev->ret_queue);
         }
-        spi_bus_lock_unregister_dev(dev->dev_lock);
+    }
+    if (dev_handle) {
+        spi_bus_lock_unregister_dev(dev_handle);
     }
     free(dev);
     return ESP_ERR_NO_MEM;
@@ -846,11 +851,13 @@ static void SPI_MASTER_ISR_ATTR spi_new_trans(spi_device_t *dev, spi_trans_priv_
     }
 #if CONFIG_SPIRAM && SOC_PSRAM_DMA_CAPABLE
     spi_hal_clear_intr_mask(hal, SPI_LL_INTR_IN_FULL | SPI_LL_INTR_OUT_EMPTY);
+#if !SPI_LL_SUPPORT_FD_TX_WAIT_DMA
     if (esp_ptr_dma_ext_capable(hal_trans.send_buffer)) {
         // ! Delay here is required for EDMA to pass data from PSRAM to GPSPI
         esp_rom_delay_us(SPI_EDMA_SETUP_TIME_US(hal_dev->timing_conf.real_freq));
     }
-#endif
+#endif // !SPI_LL_SUPPORT_FD_TX_WAIT_DMA
+#endif // CONFIG_SPIRAM && SOC_PSRAM_DMA_CAPABLE
     //Kick off transfer
     spi_hal_user_start(hal);
 }

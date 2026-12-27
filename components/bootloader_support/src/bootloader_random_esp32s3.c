@@ -24,9 +24,9 @@ void bootloader_random_enable(void)
 
     /// Enable SAR ADC to read a disconnected input for additional entropy
 
-    // Reset ADC clock
+    // Enable the SAR ADC bus clock and release the digital controller from reset.
     SET_PERI_REG_MASK(SYSTEM_PERIP_CLK_EN0_REG, SYSTEM_APB_SARADC_CLK_EN);
-    CLEAR_PERI_REG_MASK(SYSTEM_PERIP_CLK_EN0_REG, SYSTEM_APB_SARADC_CLK_EN);
+    CLEAR_PERI_REG_MASK(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_APB_SARADC_RST);
 
     // Enable clock and select clock source for ADC digital controller
     REG_SET_FIELD(APB_SARADC_APB_ADC_CLKM_CONF_REG, APB_SARADC_CLK_SEL, 2); //APB clock

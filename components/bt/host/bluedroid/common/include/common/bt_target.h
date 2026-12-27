@@ -314,6 +314,14 @@
 #define BLE_42_SCAN_EN       FALSE
 #endif
 
+/* Scan own address type isolated from global addr_mgnt_cb. Default FALSE
+ * keeps the legacy behavior: set_scan_params overwrites own_addr_type. */
+#if (UC_BT_BLE_SCAN_OWN_ADDR_SEPARATE == TRUE)
+#define BLE_SCAN_OWN_ADDR_SEPARATE   TRUE
+#else
+#define BLE_SCAN_OWN_ADDR_SEPARATE   FALSE
+#endif
+
 #if (UC_BT_BLE_50_EXTEND_ADV_EN == TRUE)
 #define BLE_50_EXTEND_ADV_EN       TRUE
 #else
@@ -1578,6 +1586,12 @@
 /* Default LE CoC/ECFC MPS from CONFIG_BT_BLE_L2CAP_COC_MPS. */
 #ifndef L2CAP_LE_COC_MPS
 #define L2CAP_LE_COC_MPS                UC_BT_BLE_L2CAP_COC_MPS
+#endif
+
+/* Maximum number of SDUs held for transmission on one LE CoC channel from
+ * CONFIG_BT_BLE_L2CAP_COC_MAX_XMIT_SDU. */
+#ifndef L2CAP_LE_COC_MAX_XMIT_SDU
+#define L2CAP_LE_COC_MAX_XMIT_SDU       UC_BT_BLE_L2CAP_COC_MAX_XMIT_SDU
 #endif
 
 #ifndef BLE_L2CAP_COC_CLIENT_INCLUDED

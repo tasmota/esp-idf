@@ -26,6 +26,7 @@
 #include "esp_private/system_internal.h"
 #include "esp_private/sleep_retention.h"
 #include "esp_private/io_mux.h"
+#include "esp_private/esp_cache_private.h"
 #include "esp_log.h"
 #include "esp_newlib.h"
 #include "esp_timer.h"
@@ -771,7 +772,7 @@ static SLEEP_FN_ATTR void misc_modules_sleep_prepare(uint32_t sleep_flags, bool 
 #endif
     }
 #if CONFIG_ESP_ENABLE_PVT && SOC_PVT_EN_WITH_SLEEP
-    pvt_auto_dbias_enable(false, false);
+    pvt_auto_dbias_enable(false, deep_sleep);
 #endif
 
     if (s_sleep_sub_mode_ref_cnt[ESP_SLEEP_USE_ADC_TSEN_MONITOR_MODE] == 0) {
@@ -1133,13 +1134,6 @@ static esp_err_t SLEEP_FN_ATTR esp_sleep_start(uint32_t sleep_flags, uint32_t cl
     // Enter sleep
     esp_err_t result;
 #if SOC_PMU_SUPPORTED
-#if SOC_DCDC_SUPPORTED
-    if (deep_sleep) {
-        s_config.rtc_ticks_at_ldo_prepare = rtc_time_get();
-        pmu_sleep_increase_ldo_volt();
-    }
-#endif
-
     pmu_sleep_config_t config;
     pmu_sleep_init(pmu_sleep_config_default(&config, sleep_flags, clk_flags, s_config.sleep_time_adjustment,
             rtc_clk_slow_src_get(), s_config.rtc_clk_cal_period, s_config.fast_clk_cal_period,
@@ -1167,6 +1161,12 @@ static esp_err_t SLEEP_FN_ATTR esp_sleep_start(uint32_t sleep_flags, uint32_t cl
         esp_sleep_cpu_skip_retention();
 #endif
     } else {
+#if SOC_PMU_SUPPORTED && SOC_DCDC_SUPPORTED
+        if (deep_sleep) {
+            s_config.rtc_ticks_at_ldo_prepare = rtc_time_get();
+            pmu_sleep_increase_ldo_volt();
+        }
+#endif
         result = esp_sleep_start_safe(sleep_flags, reject_triggers, deep_sleep, &config);
     }
 #if CONFIG_ESP_SLEEP_CACHE_SAFE_ASSERTION
@@ -1254,6 +1254,12 @@ static esp_err_t FORCE_IRAM_ATTR deep_sleep_start(bool allow_sleep_rejection)
     /* Disable interrupts and stall another core in case another task writes
      * to RTC memory while we calculate RTC memory CRC.
      */
+#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE && !CONFIG_FREERTOS_UNICORE
+    /* Take the msync lock before the stall, so the other core is never stopped
+     * inside esp_cache_msync() while the sleep path writes back the whole L1 D-Cache.
+     */
+    esp_cache_sync_ops_enter_critical_section();
+#endif
     esp_ipc_isr_stall_other_cpu();
     esp_ipc_isr_stall_pause();
 
@@ -1324,6 +1330,9 @@ static esp_err_t FORCE_IRAM_ATTR deep_sleep_start(bool allow_sleep_rejection)
     // Never returns here, except that the sleep is rejected.
     esp_ipc_isr_stall_resume();
     esp_ipc_isr_release_other_cpu();
+#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE && !CONFIG_FREERTOS_UNICORE
+    esp_cache_sync_ops_exit_critical_section();
+#endif
 #if !CONFIG_FREERTOS_UNICORE
     esp_clk_private_unlock();
 #endif
@@ -1468,6 +1477,13 @@ esp_err_t esp_light_sleep_start(void)
 #endif
 
 #if !CONFIG_FREERTOS_UNICORE
+#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+    /* Take the msync lock before stalling or preparing the other core, so it is never
+     * stopped inside esp_cache_msync() while the sleep path writes back the whole
+     * L1 D-Cache. Released on the wakeup path below, after the other core.
+     */
+    esp_cache_sync_ops_enter_critical_section();
+#endif
 #if ESP_SLEEP_POWER_DOWN_CPU && SOC_PM_CPU_RETENTION_BY_SW
     sleep_smp_cpu_sleep_prepare();
 #else
@@ -1668,6 +1684,9 @@ esp_err_t esp_light_sleep_start(void)
     sleep_smp_cpu_wakeup_prepare();
 #else
     esp_ipc_isr_release_other_cpu();
+#endif
+#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+    esp_cache_sync_ops_exit_critical_section();
 #endif
 #endif
 

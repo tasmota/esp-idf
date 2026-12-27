@@ -720,7 +720,11 @@ static IRAM_ATTR void isr_handle_tx_ack_phase_rx_abort(ieee802154_ll_rx_abort_re
 
 esp_err_t IRAM_ATTR ieee802154_intr_disable(void)
 {
-    esp_err_t err = esp_intr_disable(s_ieee802154_isr_handle);
+    esp_err_t err = ESP_OK;
+    if (s_ieee802154_isr_handle == NULL) {
+        return err;
+    }
+    err = esp_intr_disable(s_ieee802154_isr_handle);
 
     if (err != ESP_OK) {
         ESP_EARLY_LOGE(IEEE802154_TAG, "Failed to disable IEEE 802.15.4 interrupt (%d)", err);
@@ -730,7 +734,11 @@ esp_err_t IRAM_ATTR ieee802154_intr_disable(void)
 
 esp_err_t IRAM_ATTR ieee802154_intr_enable(void)
 {
-    esp_err_t err = esp_intr_enable(s_ieee802154_isr_handle);
+    esp_err_t err = ESP_OK;
+    if (s_ieee802154_isr_handle == NULL) {
+        return err;
+    }
+    err = esp_intr_enable(s_ieee802154_isr_handle);
 
     if (err != ESP_OK) {
         ESP_EARLY_LOGE(IEEE802154_TAG, "Failed to enable IEEE 802.15.4 interrupt (%d)", err);
@@ -1019,6 +1027,12 @@ esp_err_t ieee802154_mac_deinit(void)
         if (unlikely(ret != ESP_OK)) {
             ESP_LOGE(IEEE802154_TAG, "%s(%d): IEEE802154 MAC ISR deinit failed", __FUNCTION__, __LINE__);
         }
+        // Stop the operation in progress, if any, before the MAC clock is gated. Otherwise the MAC is left as
+        // it was (e.g. receiving) and it keeps the radio away from the other modems.
+        ieee802154_ll_disable_events(IEEE802154_EVENT_MASK);
+        event_end_process();
+        ieee802154_set_cmd(IEEE802154_CMD_STOP);
+        ieee802154_sec_clear();
     }
     ESP_RETURN_ON_FALSE(ieee802154_sleep_deinit() == ESP_OK, ESP_FAIL, IEEE802154_TAG, "IEEE802154 MAC sleep deinit failed");
     return ret;
@@ -1118,8 +1132,11 @@ IEEE802154_STATIC void rx_init(void)
 
 esp_err_t ieee802154_receive(void)
 {
-    if (((s_ieee802154_state == IEEE802154_STATE_RX) || (s_ieee802154_state == IEEE802154_STATE_TX_ACK)) && (!ieee802154_pib_is_pending())) {
-        // already in rx state, don't abort current rx operation
+    if ((s_ieee802154_state == IEEE802154_STATE_RX ||
+         ((s_ieee802154_state == IEEE802154_STATE_TX_ACK || s_ieee802154_state == IEEE802154_STATE_TX_ENH_ACK) &&
+          ieee802154_pib_get_rx_when_idle())) &&
+        !ieee802154_pib_is_pending()) {
+        // RX is already active or will resume after the ACK.
         return ESP_OK;
     }
     IEEE802154_RF_ENABLE();

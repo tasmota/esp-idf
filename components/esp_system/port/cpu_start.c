@@ -71,6 +71,9 @@
 #include "rom/ets_sys.h"
 #include "esp_private/cache_utils.h"
 #include "esp_private/rtc_clk.h"
+#if SOC_MODEM_CLOCK_SUPPORTED
+#include "esp_private/modem_init.h"
+#endif
 #include "esp_rtc_time.h"
 #include "rom/rtc.h"
 
@@ -78,6 +81,7 @@
 #include "hal/interrupt_clic_ll.h"
 #endif // SOC_INT_CLIC_SUPPORTED
 
+#include "esp_private/esp_cache_private.h"
 #include "esp_private/esp_mmu_map_private.h"
 #include "esp_private/image_process.h"
 #if CONFIG_SPIRAM
@@ -512,19 +516,8 @@ FORCE_INLINE_ATTR IRAM_ATTR void ext_mem_init(void)
     do_multicore_settings();
 #endif
 
-    cache_hal_config_t config = {
-#if CONFIG_ESP_SYSTEM_SINGLE_CORE_MODE
-        .core_nums = 1,
-#else
-        .core_nums = SOC_CPU_CORES_NUM,
-#endif
-#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
-        .l2_cache_size = CONFIG_CACHE_L2_CACHE_SIZE,
-        .l2_cache_line_size = CONFIG_CACHE_L2_CACHE_LINE_SIZE,
-#endif
-    };
     //cache hal ctx needs to be initialised
-    cache_hal_init(&config);
+    esp_cache_init();
     //mmu hal ctx needs to be initialised
     mmu_hal_config_t mmu_config = {
 #if CONFIG_ESP_SYSTEM_SINGLE_CORE_MODE
@@ -613,6 +606,12 @@ MSPI_INIT_ATTR void sys_rtc_init(const soc_reset_reason_t *rst_reas)
     }
 #endif
 #endif /* SOC_RTC_WDT_SUPPORTED */
+
+#if SOC_MODEM_CLOCK_SUPPORTED
+    /* Reset the modem domain before esp_rtc_init()/pmu_init() so any leftover
+     * CPU-/CORE-level state is cleared before power/clock bring-up. */
+    esp_modem_domain_init_late();
+#endif
 
     // Configure the power related stuff. After this the MSPI timing tuning can be done.
     esp_rtc_init();

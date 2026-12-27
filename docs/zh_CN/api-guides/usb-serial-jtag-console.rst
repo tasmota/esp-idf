@@ -19,8 +19,8 @@ ESP 芯片通常使用 UART 实现串口，并可以通过外部 USB-UART 桥接
 硬件要求
 =====================
 
-{IDF_TARGET_USB_DP_GPIO:default="未更新！",esp32c3="19",esp32s3="20", esp32c6="13", esp32h2="27", esp32p4="25/27", esp32c5="14", esp32c61="13", esp32h4="14", esp32s31="34"}
-{IDF_TARGET_USB_DM_GPIO:default="未更新！",esp32c3="18",esp32s3="19", esp32c6="12", esp32h2="26", esp32p4="24/26", esp32c5="13", esp32c61="12", esp32h4="13", esp32s31="33"}
+{IDF_TARGET_USB_DP_GPIO:default="未更新！",esp32c3="19",esp32s3="20", esp32c6="13", esp32h2="27", esp32p4="25/27", esp32c5="14", esp32c61="13", esp32h4="14", esp32h21="18", esp32s31="34"}
+{IDF_TARGET_USB_DM_GPIO:default="未更新！",esp32c3="18",esp32s3="19", esp32c6="12", esp32h2="26", esp32p4="24/26", esp32c5="13", esp32c61="12", esp32h4="13", esp32h21="17", esp32s31="33"}
 
 将 {IDF_TARGET_NAME} 连接到 USB 端口，连接方式如下：
 
@@ -57,6 +57,12 @@ ESP 芯片通常使用 UART 实现串口，并可以通过外部 USB-UART 桥接
 =========================
 
 USB 串行/JTAG 控制器可以自动将 {IDF_TARGET_NAME} 置于下载模式。用户只需正常烧录芯片，但需要在系统上指定 USB 串行/JTAG 控制器端口：``idf.py flash -p PORT``，``PORT`` 是正确的端口名称。
+
+.. only:: esp32s31
+
+    .. note::
+
+        当 Flash 为空时（例如全新芯片首次烧录），芯片在默认 SPI Boot 模式下可能会反复重启，导致 USB 串行/JTAG 端口在主机上反复出现和消失。首次烧录时，请先手动进入 Joint Download Boot 模式：在复位芯片时将 GPIO61 保持低电平、GPIO60 保持高电平。
 
 .. note::
 

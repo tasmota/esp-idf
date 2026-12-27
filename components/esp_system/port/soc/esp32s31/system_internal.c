@@ -31,6 +31,9 @@
 #include "hal/gdma_ll.h"
 #include "hal/axi_dma_ll.h"
 #include "hal/dma2d_ll.h"
+#include "hal/modem_syscon_ll.h"
+#include "hal/modem_lpcon_ll.h"
+#include "hal/modem_clock_ll.h"
 #include "hal/riscv_trace_hal.h"
 #include "esp_memory_utils.h"
 
@@ -54,6 +57,14 @@ FORCE_INLINE_ATTR void reset_uart_tx_fifos(void)
             esp_rom_output_tx_wait_idle(i);
         }
     }
+}
+
+FORCE_INLINE_ATTR void reset_modem(void)
+{
+    _modem_clock_ll_ungate();
+    modem_syscon_ll_reset_all(&MODEM_SYSCON);
+    modem_lpcon_ll_reset_all(&MODEM_LPCON);
+    modem_clock_ll_reset();
 }
 
 FORCE_INLINE_ATTR void abort_sdmmc_dma(void)
@@ -128,6 +139,7 @@ void esp_system_reset_modules_on_exit(void)
     // A software reset leaves the trace encoders running, and they would write into RAM after restart
     riscv_trace_hal_stop_all_encoders();
     reset_uart_tx_fifos();
+    reset_modem();
     // Stop the SDMMC DMA before resetting the SDMMC module.
     abort_sdmmc_dma();
     reset_peripherals();
@@ -137,6 +149,9 @@ void esp_system_reset_modules_on_exit(void)
     // Reset crypto clk mux to XTAL (always-on); otherwise if the parent is gated off,
     // next-boot ROM encryption ops can hang.
     sec_ll_crypto_clk_src_sel(SOC_MOD_CLK_XTAL);
+    // Safety guard: set back UART0 to XTAL and enable sclk to avoid trigger LP_WDT in the ROM
+    uart_ll_set_sclk(&UART0, UART_SCLK_XTAL);
+    uart_ll_sclk_enable(&UART0);
 }
 
 /* Mask of the mutually-exclusive sync-operation "enable" bits in CACHE_SYNC_CTRL_REG.

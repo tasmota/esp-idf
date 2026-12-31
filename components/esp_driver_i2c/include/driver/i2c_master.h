@@ -25,7 +25,7 @@ typedef struct {
     union {
         i2c_clock_source_t clk_source;        /*!< Clock source of I2C master bus */
 #if SOC_LP_I2C_SUPPORTED
-        lp_i2c_clock_source_t lp_source_clk;       /*!< LP_UART source clock selection */
+        lp_i2c_clock_source_t lp_source_clk;       /*!< LP_I2C source clock selection */
 #endif
     };
     uint8_t glitch_ignore_cnt;            /*!< If the glitch period on the line is less than this value, it can be filtered out, typically value is 7 (unit: I2C module clock cycle)*/
@@ -48,7 +48,7 @@ typedef struct {
     i2c_addr_bit_len_t dev_addr_length;         /*!< Select the address length of the slave device. */
     uint16_t device_address;                    /*!< I2C device raw address. (The 7/10 bit address without read/write bit). Macro I2C_DEVICE_ADDRESS_NOT_USED (0xFFFF) stands for skip the address config inside driver. */
     uint32_t scl_speed_hz;                      /*!< I2C SCL line frequency. */
-    uint32_t scl_wait_us;                      /*!< Timeout value. (unit: us). Please note this value should not be so small that it can handle stretch/disturbance properly. If 0 is set, that means use the default reg value*/
+    uint32_t scl_wait_us;                      /*!< Timeout value. (unit: us). Please note this value should not be so small that it can handle stretch/disturbance properly. If 0 is set, that means use the default reg value. If the value exceeds the hardware maximum, it will be clamped to the maximum supported value */
     struct {
         uint32_t disable_ack_check:      1;     /*!< Disable ACK check. If this is set false, that means ack check is enabled, the transaction will be stopped and API returns error when nack is detected. */
     } flags;                                    /*!< I2C device config flags */
